@@ -1743,7 +1743,7 @@ function basketStats(pos, m) {
   const vol = Math.sqrt(Math.max(v, 0));
   return { total, vol, wavg, move: total * vol / 100 * Math.sqrt(42 / 252), missing, guessed };
 }
-function renderBasket(root, { key, models }) {
+function renderBasket(root, { key, models, onChange }) {
   let pos = [];
   try { pos = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) {}
   if (!pos.length && models) pos = [{ t: 'NVDA', qty: 10, unit: 'shares' }, { t: 'JPM', qty: 5000, unit: 'usd' }, { t: 'DAL', qty: 50, unit: 'shares' }];
@@ -1764,6 +1764,7 @@ function renderBasket(root, { key, models }) {
     const P = pos.map(p => { const m = MARKET.stocks[p.t]; const price = m && m.price;
       const value = p.unit === 'usd' ? p.qty : p.qty * (price || 0);
       return { ...p, m, price, value, shares: price ? value / price : null }; }).filter(p => p.m);
+    if (onChange) onChange(P);
     if (!P.length) { out.innerHTML = `<p class="note">No stocks yet. Add one above${models ? ' to see what every model expects' : ' to start tracking'}.</p>`; return; }
     const S = basketStats(P, 'avg');
     out.innerHTML = `<div class="pfstat">
@@ -1777,18 +1778,7 @@ function renderBasket(root, { key, models }) {
         <td>${pct(p.m.avg)}</td><td>±${money(p.value * (p.m.avg || 0) / 100 * Math.sqrt(42 / 252))}</td>
         <td>${isNum(p.m.news_tone) ? signed(p.m.news_tone, 2) : '—'}</td>
         <td><button class="btn x" type="button" data-rm="${i}" aria-label="Remove ${p.t}">×</button></td></tr>`).join('')}</tbody></table></div>
-      ${models ? modelTable(P) : ''}
       <p class="note">${S.guessed ? 'Some pairs have no correlation on file, so 0.3 is assumed for them. ' : ''}“Typical move” is one standard deviation: about two times in three, the value two months from now lands within that distance of today's, in either direction. Correlations use the last 120 trading days. For study, not a recommendation.</p>`;
-  }
-  function modelTable(P) {
-    const keys = [...Object.keys(MAIN_MODELS), ...(LAB ? Object.keys(LAB.models) : [])];
-    const name = (k) => MAIN_MODELS[k] || LAB.models[k].name;
-    const rows = keys.map(k => ({ k, s: basketStats(P, k) })).filter(r => r.s);
-    const max = Math.max(...rows.map(r => r.s.vol));
-    return `<h3 style="margin-top:1.4rem">Every model's forecast for this basket</h3>
-      <p class="sub">The same stocks and weights, combined with each model's forecast for each stock. ${LAB ? `Study models retrained ${esc(LAB.generated.split(' ')[0])}.` : 'Study models not available.'}</p>
-      <table class="wtable"><thead><tr><th scope="col">Model</th><th scope="col">Volatility</th><th scope="col">±2-month</th></tr></thead><tbody>
-      ${rows.map(r => `<tr${r.k === 'avg' ? ' class="hl"' : ''}><td>${esc(name(r.k))}${r.s.missing ? ' <small>(some stocks missing)</small>' : ''}</td><td><span class="bar" style="width:${(r.s.vol / max * 90).toFixed(0)}px"></span>${pct(r.s.vol)}</td><td>±${money(r.s.move)}</td></tr>`).join('')}</tbody></table>`;
   }
   $('#' + id + 'Form', box).addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1802,9 +1792,8 @@ function renderBasket(root, { key, models }) {
     if (ex) ex.qty += qty; else pos.push({ t: hit, qty, unit });
     msg.textContent = `Added ${hit}.`; save(); draw();
     $('#' + id + 'T', box).value = ''; $('#' + id + 'Q', box).value = ''; $('#' + id + 'T', box).focus();
-    if (models) box.dispatchEvent(new CustomEvent('basket', { detail: pos }));
   });
-  out.addEventListener('click', (e) => { const b = e.target.closest('button[data-rm]'); if (!b) return; pos.splice(+b.dataset.rm, 1); save(); draw(); if (models) box.dispatchEvent(new CustomEvent('basket', { detail: pos })); });
+  out.addEventListener('click', (e) => { const b = e.target.closest('button[data-rm]'); if (!b) return; pos.splice(+b.dataset.rm, 1); save(); draw(); });
   draw();
   return box;
 }
@@ -1813,96 +1802,118 @@ function renderBasket(root, { key, models }) {
    LAB — every model, live
    ============================================================ */
 function renderLab(view) {
-  const n = Object.keys(MARKET.stocks).length;
   view.appendChild(el('header', { class: 'pagehead' }, `
     <h1>Lab</h1>
-    <p>Sentinel's four models and six study models, each forecasting two-month volatility for the same stocks.</p>`));
+    <p>Ten models forecasting the same thing: how volatile each stock will be over the next two months.</p>`));
 
-  // playground
+  // basket
   const play = el('section', { class: 'section', 'aria-labelledby': 'playTitle' });
-  play.innerHTML = `<h2 id="playTitle">Build a basket</h2><p class="sub">One stock or many, in shares or dollars. Saved in this browser only.</p>`;
+  play.innerHTML = `<h2 id="playTitle">Your basket</h2><p class="sub">One stock or many, in shares or dollars. Saved in this browser only. Each model below shows its forecast for this basket.</p>`;
   view.appendChild(play);
-  const bk = renderBasket(play, { key: 'sentinel-lab-basket', models: true });
 
-  if (!LAB) {
-    view.appendChild(el('section', { class: 'notlive chartcard' }, `<h3>Study models <span class="tag soon">Offline</span></h3><p>The study models' file (data/lab.json) couldn't be loaded. The production models above still work.</p>`));
-    return;
-  }
-  const B = LAB.backtest, M = LAB.models, keys = Object.keys(M);
-  // leaderboard
-  const lb = el('section', { class: 'section', 'aria-labelledby': 'lbTitle' });
-  const pooled = B.pooled, naive = pooled.naive || {};
-  const ranked = keys.slice().sort((a, b) => (pooled[a].mae ?? 99) - (pooled[b].mae ?? 99));
-  lb.innerHTML = `<h2 id="lbTitle">How the study models have done</h2>
-    <p class="sub">A walk-forward ${termLink('backtest', 'Backtest')}: ${B.windows.length} two-month windows over the last year, starting ${esc(longDate(B.windows[0]))}. Before each window every model was trained only on outcomes known by then, then forecast all ${n} stocks. ${termLink('Average miss', 'MAE')} is in volatility points; ${termLink('bias', 'Bias')} below zero means forecasts ran low.</p>
-    <div class="twocol"><div class="card"><table class="wtable"><thead><tr><th scope="col">Model</th><th scope="col">Family</th><th scope="col">Average miss</th><th scope="col">Bias</th><th scope="col">vs naive</th></tr></thead><tbody>
-      ${ranked.map((k, i) => `<tr><td><b>${esc(M[k].name)}</b>${i === 0 ? ' <span class="tag live">Best</span>' : ''}</td><td>${esc(M[k].family)}</td><td>${fmt(pooled[k].mae, 2)}</td><td>${signed(pooled[k].bias, 2)}</td><td>${isNum(naive.mae) ? signed((pooled[k].mae / naive.mae - 1) * 100, 0) + '%' : '—'}</td></tr>`).join('')}
-      <tr><td>Naive: next two months look like the last month</td><td>Yardstick</td><td>${fmt(naive.mae, 2)}</td><td>${signed(naive.bias, 2)}</td><td>—</td></tr></tbody></table>
-      <p class="note" style="margin:.7rem 0 0">${pooled[ranked[0]].n} forecasts each. Every model beats the naive yardstick only if its “vs naive” is negative. The production models' own track record (scored daily, on more days) is on each stock page.</p></div>
-      <div class="card"><h3>Average miss by window</h3><p class="sub">Lower is better. Some stretches are harder for every model.</p><div class="canvas-box" style="height:260px"><canvas id="cLabWin"></canvas></div></div></div>`;
-  view.appendChild(lb);
+  const M = LAB ? LAB.models : {}, B = LAB && LAB.backtest;
+  const pooled = B ? B.pooled : {}, naive = pooled.naive || {};
+  const studyKeys = Object.keys(M);
+  const best = studyKeys.slice().sort((a, b) => (pooled[a].mae ?? 99) - (pooled[b].mae ?? 99))[0];
+  const short = (k) => M[k].name.split(' (')[0];
+  const reg = marketRegime();
 
-  // per-stock backtest
-  const one = el('section', { class: 'section', 'aria-labelledby': 'oneTitle' });
-  const all = Object.keys(B.by_ticker).sort();
-  one.innerHTML = `<h2 id="oneTitle">One stock, every model</h2>
-    <p class="sub">What each model forecast at the start of each window, against the volatility that followed.</p>
-    <div class="card"><div class="entryform" style="margin-bottom:.8rem"><div><label for="labPick">Stock</label><select id="labPick">${all.map(t => `<option value="${t}">${t} · ${esc(cleanName((MARKET.stocks[t] || {}).name || ''))}</option>`).join('')}</select></div></div>
-    <div class="readout" id="labNow"></div>
-    <div class="canvas-box" style="height:300px"><canvas id="cLabOne"></canvas></div></div>`;
-  view.appendChild(one);
-
-  // inside the models
-  const ex = LAB.explain || {};
-  const imp = ex.rf && ex.rf.importance, coef = ex.lr && ex.lr.coef;
+  // one card per model, grouped by type
+  const DEF = {
+    egarch: { name: 'EGARCH', full: 'Exponential GARCH', daily: true, basket: [['egarch', '']],
+      about: "Sentinel's main model. Forecasts volatility from recent volatility and the latest surprise move; falls raise it more than rises.",
+      link: ['#/stocks', 'Compare sectors'] },
+    hmm: { name: 'HMM', full: 'Hidden Markov model', daily: true,
+      about: 'Sorts each day into Calm, Stressed or Crisis, with the probability of each.',
+      stat: reg ? ['S&P 500 now', `${esc(reg.name)} <small>${pct(reg.p * 100, 0)}</small>`] : null,
+      link: ['#/portfolio', 'See a regime chart'] },
+    pca: { name: 'PCA', full: 'Principal component analysis', daily: true,
+      about: "Splits a sector's moves into one shared factor and each company's own part.",
+      link: ['#/portfolio', 'See the risk split'] },
+    timesfm: { name: 'TimesFM', full: 'Google Research foundation model', daily: true, basket: [['timesfm', 'alone'], ['timesfm_sector', 'with sector']],
+      about: "A large pretrained forecasting model, used as-is on each stock's volatility, alone and with its sector as extra input.",
+      link: ['#/stocks', 'See it on any stock'] },
+    arima: { full: 'Autoregressive moving average' },
+    xgboost: { full: 'XGBoost-style trees' },
+    lstm: { full: 'Long short-term memory network' },
+  };
+  const GROUPS = [
+    ['Statistical', 'Equations fitted to each stock’s price history.', ['egarch', 'hmm', 'pca', 'lr', 'arima']],
+    ['Machine learning', 'Many decision trees, combined into one forecast.', ['rf', 'xgboost']],
+    ['Deep learning', 'Neural networks that read the recent past as a sequence.', ['timesfm', 'lstm', 'transformer']],
+  ];
+  const ex = LAB && LAB.explain || {};
   const FEAT = { vol_5d: 'Own volatility, last week', vol_22d: 'Own volatility, last month', vol_66d: 'Own volatility, last 3 months', sector_vol_22d: 'Sector volatility, last month', market_vol_22d: 'S&P 500 volatility, last month', return_22d: 'Own return, last month' };
   const bars = (obj, signedVals) => { const mx = Math.max(...Object.values(obj).map(Math.abs)) || 1;
-    return `<table class="wtable"><tbody>${Object.entries(obj).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => `<tr><td>${esc(FEAT[k] || k)}</td><td><span class="bar${v < 0 ? ' neg' : ''}" style="width:${(Math.abs(v) / mx * 90).toFixed(0)}px"></span>${signedVals ? signed(v, 3) : pct(v * 100, 0)}</td></tr>`).join('')}</tbody></table>`; };
-  const inside = el('section', { class: 'section', 'aria-labelledby': 'insTitle' });
-  inside.innerHTML = `<h2 id="insTitle">Inside the models</h2><p class="sub">All six study models see the same six inputs for each stock, all known at the close.</p>
-    <div class="twocol">${coef ? `<div class="card"><h3>Linear regression: the weights</h3><p class="sub">How much each input moves the forecast (on log volatility). The biggest weights go to the stock's own recent volatility: the HAR idea.</p>${bars(coef, true)}</div>` : ''}
-    ${imp ? `<div class="card"><h3>Random forest: what it relies on</h3><p class="sub">Share of the forest's splitting power each input provides.</p>${bars(imp, false)}</div>` : ''}</div>`;
-  view.appendChild(inside);
+    return `<table class="wtable"><tbody>${Object.entries(obj).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => `<tr><td>${esc(FEAT[k] || k)}</td><td><span class="bar${v < 0 ? ' neg' : ''}" style="width:${(Math.abs(v) / mx * 60).toFixed(0)}px"></span>${signedVals ? signed(v, 2) : pct(v * 100, 0)}</td></tr>`).join('')}</tbody></table>`; };
+  const more = { lr: ex.lr && ex.lr.coef && ['Its weights', bars(ex.lr.coef, true)], rf: ex.rf && ex.rf.importance && ['What it relies on', bars(ex.rf.importance, false)] };
 
-  // model cards
-  const cards = el('section', { class: 'section', 'aria-labelledby': 'mcTitle' });
-  const prod = [
-    ['EGARCH', 'Exponential GARCH', 'Sentinel\'s primary volatility model. Captures volatility clustering and the leverage effect: falls raise future volatility more than rises of the same size.', '#/stocks', 'Compare sectors'],
-    ['TimesFM', 'Time-series foundation model', 'Google Research\'s pre-trained transformer, applied zero-shot to each stock\'s rolling volatility, alone and with its sector as a covariate.', '#/stocks', 'See it on any stock'],
-    ['HMM', 'Hidden Markov model', 'Classifies each sector, and the S&P 500, into Calm, Stressed or Crisis regimes, with today\'s probability of each.', '#/portfolio', 'See a regime chart'],
-    ['PCA', 'Principal component analysis', 'Splits a sector\'s movement into a shared factor and company-specific parts, on a rolling window.', '#/portfolio', 'See the risk split'],
-  ];
-  cards.innerHTML = `<h2 id="mcTitle">The models</h2><p class="sub">Running daily in Sentinel, then the six study models (retrained weekly).</p>`;
-  const ul = el('ul', { class: 'lablist' });
-  prod.forEach(([ab, nm, d, href, cta]) => ul.appendChild(el('li', {}, `<div class="nm"><b>${ab}</b><span>${nm}</span></div><p>${d}</p><div class="act"><span class="tag live">Live · daily</span><a class="btn" href="${href}">${cta} ${ICON_ARROW}</a></div>`)));
-  keys.forEach(k => ul.appendChild(el('li', {}, `<div class="nm"><b>${esc(M[k].name.split(' (')[0])}</b><span>${esc(M[k].family)}</span></div><p>${esc(M[k].about)}</p><div class="act"><span class="tag live">Live · weekly</span><span class="note">Average miss ${fmt(pooled[k].mae, 1)} pts</span></div>`)));
-  cards.appendChild(ul);
-  view.appendChild(cards);
+  function card(k) {
+    const d = DEF[k] || {}, study = !d.daily;
+    if (study && !M[k]) return '';
+    const name = d.name || short(k), about = d.about || M[k].about;
+    const basket = d.basket || [[k, '']];
+    const stats = [];
+    if (d.basket || (study && M[k])) stats.push(`<div><dt>Your basket</dt><dd>${basket.map(([m, lbl]) => `<span data-b="${m}">—</span>${lbl ? ` <small>${lbl}</small>` : ''}`).join('<br>')}</dd></div>`);
+    if (d.stat) stats.push(`<div><dt>${d.stat[0]}</dt><dd>${d.stat[1]}</dd></div>`);
+    if (study) stats.push(`<div><dt>${termLink('Average miss', 'MAE')}</dt><dd>${fmt(pooled[k].mae, 2)} pts <small>${isNum(naive.mae) ? signed((pooled[k].mae / naive.mae - 1) * 100, 0) + '% vs naive' : ''}</small></dd></div>`);
+    return `<article class="mcard"><header><div><h4>${esc(name)}</h4>${d.full ? `<p class="full">${esc(d.full)}</p>` : ''}</div>
+        <span class="tags">${k === best ? '<span class="tag">Best backtest</span>' : ''}<span class="tag live">${study ? 'Study · weekly' : 'Sentinel · daily'}</span></span></header>
+      <p class="about">${esc(about)}</p>
+      ${stats.length ? `<dl class="mstats">${stats.join('')}</dl>` : ''}
+      ${more[k] ? `<details class="mmore"><summary>${more[k][0]}</summary>${more[k][1]}</details>` : ''}
+      ${d.link ? `<a class="btn" href="${d.link[0]}">${d.link[1]} ${ICON_ARROW}</a>` : ''}</article>`;
+  }
+  const mod = el('section', { class: 'section', 'aria-labelledby': 'modTitle' });
+  mod.innerHTML = `<h2 id="modTitle">Models</h2>
+    <p class="sub">Four run daily in Sentinel. Six study models are retrained weekly${LAB ? `, last on ${esc(longDate(LAB.generated.split(' ')[0]))}` : ''}; they all see the same inputs: recent volatility of the stock, its sector and the S&amp;P 500, and the stock's return over the last month.</p>
+    ${LAB ? '' : '<p class="notlive">The study models’ file couldn’t be loaded, so only Sentinel’s own models are shown.</p>'}
+    ${GROUPS.map(([h, s, ks]) => `<div class="mgroup"><h3>${h}</h3><p class="sub">${s}</p><div class="mgrid">${ks.map(card).join('')}</div></div>`).join('')}`;
 
-  // charts
+  // basket feeds the cards
+  renderBasket(play, { key: 'sentinel-lab-basket', models: true, onChange: (P) => {
+    mod.querySelectorAll('[data-b]').forEach(n => {
+      const s = P.length ? basketStats(P, n.dataset.b) : null;
+      n.innerHTML = s && isNum(s.vol) && s.vol > 0 ? `${pct(s.vol)} <small class="mv">±${money(s.move)}</small>` : '—';
+    });
+  } });
+  view.appendChild(mod);
+  if (!LAB) return;
+
+  // backtest
+  const all = Object.keys(B.by_ticker).sort();
+  const bt = el('section', { class: 'section', 'aria-labelledby': 'btTitle' });
+  bt.innerHTML = `<h2 id="btTitle">Backtest</h2>
+    <p class="sub">${numWord(B.windows.length).replace(/^./, c => c.toUpperCase())} two-month windows over the last year, from ${esc(longDate(B.windows[0]))}. Before each window, each study model was trained only on what was known then. ${termLink('Average miss', 'MAE')} is in volatility points; the naive guess (next two months look like the last month) misses by ${fmt(naive.mae, 2)}. Sentinel's daily models are scored on each stock page.</p>
+    <div class="twocol"><div class="card"><h3>Average miss by window</h3><p class="sub">All stocks. Lower is better.</p><div class="canvas-box" style="height:280px"><canvas id="cLabWin"></canvas></div></div>
+      <div class="card"><h3>One stock</h3><p class="sub">Each model's forecast at the start of each window, against what happened.</p>
+        <select id="labPick" aria-label="Stock" style="margin-bottom:.6rem">${all.map(t => `<option value="${t}">${t} · ${esc(cleanName((MARKET.stocks[t] || {}).name || ''))}</option>`).join('')}</select>
+        <div class="canvas-box" style="height:240px"><canvas id="cLabOne"></canvas></div></div></div>`;
+  view.appendChild(bt);
+
   chartTheme();
   const col = (k) => css(STUDY_COLORS[k] || '--ink-2');
-  activeCharts.push(new Chart($('#cLabWin'), { type: 'line', data: { labels: B.windows.map(shortDate), datasets: keys.map(k => ({ label: M[k].name.split(' (')[0], data: B.by_window[k].map(x => x.mae), borderColor: col(k), backgroundColor: col(k), borderWidth: 1.6, pointRadius: 3, tension: .2 })) },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10 } }, tooltip: tooltipStyle({ mode: 'index', intersect: false }) }, scales: { x: { grid: { display: false } }, y: valueAxis(v => v) } } }));
+  const legend = { display: true, position: 'bottom', labels: { boxWidth: 10 } };
+  activeCharts.push(new Chart($('#cLabWin'), { type: 'line', data: { labels: B.windows.map(shortDate), datasets: [
+      ...studyKeys.map(k => ({ label: short(k), data: B.by_window[k].map(x => x.mae), borderColor: col(k), backgroundColor: col(k), borderWidth: 1.6, pointRadius: 3, tension: .2 })),
+      ...(B.by_window.naive ? [{ label: 'Naive', data: B.by_window.naive.map(x => x.mae), borderColor: col('naive'), borderDash: [3, 3], borderWidth: 1.3, pointRadius: 2 }] : [])] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend, tooltip: tooltipStyle({ mode: 'index', intersect: false }) }, scales: { x: { grid: { display: false } }, y: valueAxis(v => v) } } }));
   let oneChart = null;
   function drawOne(t) {
     const R = B.by_ticker[t]; if (!R) return;
     if (oneChart) { oneChart.destroy(); activeCharts = activeCharts.filter(c => c !== oneChart); }
     const ds = [{ label: 'What happened', data: R.actual, borderColor: css('--ink'), backgroundColor: css('--ink'), borderWidth: 2.4, pointRadius: 4 },
       { label: 'Naive', data: R.naive, borderColor: col('naive'), borderDash: [3, 3], borderWidth: 1.3, pointRadius: 2 },
-      ...keys.map(k => ({ label: M[k].name.split(' (')[0], data: R[k], borderColor: col(k), backgroundColor: col(k), borderWidth: 1.4, pointRadius: 2 }))];
-    oneChart = new Chart($('#cLabOne'), { type: 'line', data: { labels: B.windows.map(d => longDate(d)), datasets: ds },
-      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10 } }, tooltip: tooltipStyle({ callbacks: { label: (c) => ` ${c.dataset.label}: ${pct(c.raw)}` } }) }, scales: { x: { grid: { display: false } }, y: valueAxis(v => v + '%') } } });
+      ...studyKeys.map(k => ({ label: short(k), data: R[k], borderColor: col(k), backgroundColor: col(k), borderWidth: 1.4, pointRadius: 2 }))];
+    oneChart = new Chart($('#cLabOne'), { type: 'line', data: { labels: B.windows.map(shortDate), datasets: ds },
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend, tooltip: tooltipStyle({ callbacks: { label: (c) => ` ${c.dataset.label}: ${pct(c.raw)}` } }) }, scales: { x: { grid: { display: false } }, y: valueAxis(v => v + '%') } } });
     activeCharts.push(oneChart);
-    const f = LAB.forecast[t] || {}, m = MARKET.stocks[t] || {};
-    $('#labNow').innerHTML = `<b>${t} now:</b> ${keys.map(k => `${esc(M[k].name.split(' (')[0])} ${pct(f[k], 0)}`).join(' · ')} · <b>EGARCH ${pct(m.egarch, 0)} · TimesFM ${pct(m.timesfm, 0)}</b> · recent ${pct(m.recent, 0)}`;
   }
   const pick = $('#labPick');
   pick.addEventListener('change', () => drawOne(pick.value));
   const first = (() => { try { return (JSON.parse(localStorage.getItem('sentinel-lab-basket') || '[]')[0] || {}).t; } catch (e) { return null; } })() || 'NVDA';
   pick.value = B.by_ticker[first] ? first : all[0];
   drawOne(pick.value);
-  bk.addEventListener('basket', (e) => { const t = (e.detail[e.detail.length - 1] || {}).t; if (t && B.by_ticker[t]) { pick.value = t; drawOne(t); } });
 }
 
 /* ============================================================

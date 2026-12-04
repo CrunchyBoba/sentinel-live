@@ -969,3 +969,26 @@ p { max-width: 64ch; }
 .btn.x { padding: .1rem .55rem; min-height: 0; font-size: 1rem; line-height: 1.4; }
 @media (max-width: 860px) { .basket .entryform { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 600px) { .secswitch { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .3rem; scrollbar-width: thin; } .secswitch a { flex: none; } }
+
+/* ---------- Lab: model cards grouped by type ---------- */
+.mgroup { margin-top: 1.6rem; }
+.mgroup > h3 { margin-bottom: .15rem; }
+.mgroup > .sub { margin-bottom: .8rem; font-size: .88rem; }
+.mgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
+@media (max-width: 1100px) { .mgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .mgrid { grid-template-columns: 1fr; } }
+.mcard { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 1.1rem 1.2rem; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: .75rem; }
+.mcard header { display: flex; justify-content: space-between; align-items: flex-start; gap: .6rem; }
+.mcard h4 { margin: 0; font-size: 1.05rem; }
+.mcard .full { margin: .1rem 0 0; font-size: .8rem; color: var(--ink-3); }
+.mcard .tags { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; }
+.mcard .tags .tag { font-size: .72rem; }
+.mcard .about { margin: 0; font-size: .9rem; color: var(--ink-2); flex: 1; }
+.mstats { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; margin: 0; padding-top: .75rem; border-top: 1px solid var(--line); }
+.mstats dt { font-size: .75rem; color: var(--ink-3); margin-bottom: .15rem; }
+.mstats dd { margin: 0; font-family: var(--mono); font-size: .95rem; color: var(--ink); }
+.mstats dd small { font-size: .74rem; color: var(--ink-3); }
+.mstats dd small.mv { display: block; }
+.mmore summary { cursor: pointer; font-size: .84rem; color: var(--link); }
+.mmore .wtable { margin-top: .5rem; font-size: .82rem; }
+.mcard > .btn { align-self: flex-start; font-size: .82rem; padding: .45rem .75rem; }
