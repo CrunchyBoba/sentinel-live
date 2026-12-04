@@ -1,18 +1,30 @@
 name: Daily update
 
-# Every day before the U.S. market opens:
-#   1. Globe layers   -> data/globe_data.json   (flights, delays, weather, hazards, fuel)
-#   2. Models         -> data/sentinel_data.json (prices, EGARCH, TimesFM, HMM, PCA, track record)
-#                        data/forecast_log.csv   (append-only record of every forecast)
+# Once a day, after the U.S. market close:
+#   prepare   Stock lists (data/universe.json): the ten largest holdings of each SPDR sector
+#             ETF, refreshed once a quarter, plus the fixed airline list.
+#   sector    One job per sector, in parallel:
+#               models -> data/sectors/<id>.json   (prices, EGARCH, TimesFM, HMM, PCA, track record)
+#                         data/logs/<id>.csv        (append-only record of every forecast)
+#               news   -> data/news/<id>.json      (recent important news, tone / pressure signal)
+#   publish   Collects every sector's files, then:
+#               market -> data/market.json, data/correlation.json (Overview, sector comparison)
+#               lab    -> data/lab.json             (study models; retrained weekly)
+#               globe  -> data/globe_data.json      (flights, delays, weather, hazards, fuel)
+#             and commits data/ to main, which publishes the site.
 # The model step skips itself on days with no new market close (weekends, holidays).
 # Also runs when the pipeline changes, and on demand: Actions -> Daily update -> Run workflow.
 on:
   schedule:
-    - cron: "17 12 * * *"          # 12:17 UTC = 7:17 AM New York in winter, 8:17 AM in summer
+    - cron: "30 22 * * *"          # 22:30 UTC = 5:30 PM New York in winter, 6:30 PM in summer
   workflow_dispatch:
     inputs:
       force_models:
         description: "Re-run the models even if today's close is already logged"
+        type: boolean
+        default: false
+      force_lab:
+        description: "Retrain the Lab's study models now instead of waiting for the weekly run"
         type: boolean
         default: false
   push:
@@ -29,41 +41,131 @@ concurrency:
   group: daily-update
   cancel-in-progress: false
 
+env:
+  PYTHONUNBUFFERED: "1"
+
 jobs:
-  update:
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pipeline/requirements-light.txt
+      - run: pip install --quiet -r pipeline/requirements-light.txt pytest
+      - run: python -m pytest -q tests
 
+  prepare:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pipeline/requirements-light.txt
+      - run: pip install --quiet -r pipeline/requirements-light.txt
+      - name: Stock lists (quarterly)
+        continue-on-error: true
+        run: python pipeline/update_universe.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: universe
+          path: data/universe.json
+          retention-days: 3
+
+  sector:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        sector: [technology, financials, health-care, consumer-discretionary, communication-services,
+                 industrials, consumer-staples, energy, utilities, real-estate, materials, airlines]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: universe
+          path: data
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pipeline/requirements.txt
-
       - name: Cache the TimesFM model download
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
           key: timesfm-3.0-pytorch
-
       - name: Install dependencies
         run: |
           pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
           pip install --quiet -r pipeline/requirements.txt
+      - name: Models and track record
+        continue-on-error: true
+        run: python pipeline/update_sector.py --sector ${{ matrix.sector }} ${{ inputs.force_models && '--force' || '' }}
+      - name: News
+        continue-on-error: true
+        env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+        run: python pipeline/update_news.py --sector ${{ matrix.sector }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sector-${{ matrix.sector }}
+          path: |
+            data/sectors/${{ matrix.sector }}.json
+            data/logs/${{ matrix.sector }}.csv
+            data/news/${{ matrix.sector }}.json
+          if-no-files-found: ignore
+          retention-days: 3
 
+  publish:
+    needs: [prepare, sector]
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: universe
+          path: data
+      - name: Collect every sector's files
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sector-*
+          path: data
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - name: Install dependencies
+        run: |
+          pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet -r pipeline/requirements.txt
+      - name: Market overview and correlation
+        continue-on-error: true
+        run: python pipeline/update_market.py
+      - name: Lab study models (weekly)
+        continue-on-error: true
+        run: python pipeline/update_lab.py ${{ inputs.force_lab && '--force' || '' }}
       - name: Globe layers
         continue-on-error: true
         env:
           OPENSKY_CLIENT_ID: ${{ secrets.OPENSKY_CLIENT_ID }}
           OPENSKY_CLIENT_SECRET: ${{ secrets.OPENSKY_CLIENT_SECRET }}
         run: python pipeline/update_globe_data.py
-
-      - name: Models and track record
-        continue-on-error: true
-        run: python pipeline/update_model.py ${{ inputs.force_models && '--force' || '' }}
-
+      - name: Check the data is valid browser JSON
+        run: python pipeline/check_data.py
       - name: Commit if changed
         run: |
           git config user.name "sentinel-data-bot"
