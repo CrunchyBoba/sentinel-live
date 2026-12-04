@@ -4092,3 +4092,6 @@ made_on,ticker,model,d1_vol,w1_vol,m2_vol,source,logged_at
 2026-12-04,MS,timesfm_together,34.9591,34.0966,30.5384,live,2026-12-04T21:54:15Z
 2026-12-04,C,timesfm_together,28.6208,28.3667,28.2909,live,2026-12-04T21:54:15Z
 2026-12-04,BLK,timesfm_together,27.578,27.5285,26.9381,live,2026-12-04T21:54:15Z
+2026-12-04,BAC,egarch,32.0072,31.8806,31.9845,live,2026-12-04T22:00:29Z
+2026-12-04,BAC,timesfm_alone,22.1828,22.2986,22.3122,live,2026-12-04T22:00:29Z
+2026-12-04,BAC,timesfm_together,22.0495,22.0248,22.1298,live,2026-12-04T22:00:29Z
