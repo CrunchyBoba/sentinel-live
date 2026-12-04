@@ -361,12 +361,12 @@ function renderOverview(view) {
   const reg = marketRegime();
   const secs = ALL_SECTORS().slice().sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1));
   const top6 = secs.slice(0, 6), hi = secs[0], lo = secs[secs.length - 1];
-  const nStocks = Object.keys(MARKET.stocks).length;
+  const nStocks = secs.reduce((n, x) => n + x.tickers.length + (x.not_modelled || []).length, 0);
   const stocks = Object.values(MARKET.stocks).sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1));
 
   const hero = el('section', { class: 'ox-hero', 'aria-labelledby': 'ovTitle' });
-  hero.innerHTML = `<h1 id="ovTitle">Risk intelligence.<span>Built on data. Tested against outcomes.</span></h1>
-    <div><p class="lead">Volatility forecasts for ${nStocks} U.S. stocks: the ten largest in each of the eleven S&amp;P 500 sectors, plus the major airlines. Re-run after every trading day and scored against what actually happened.</p>
+  hero.innerHTML = `<h1 id="ovTitle">Volatility forecasts<span>for ${nStocks} U.S. stocks in ${numWord(secs.length)} sectors.</span></h1>
+    <div><p class="lead">The ten largest stocks in each of the eleven S&amp;P 500 sectors, plus the major airlines. Updated after every trading day and scored against what happened.</p>
       <div class="ox-actions"><a class="btn primary" href="#/stocks">Compare the ${numWord(secs.length)} sectors ${ICON_ARROW}</a><a class="btn" href="#/lab">Try the models in the Lab</a></div>
       <p class="nfa"><a href="#disclaimer" data-nfa>Not financial advice.</a> Research and education only.</p></div>`;
   view.appendChild(hero);
@@ -416,7 +416,7 @@ function renderOverview(view) {
       <p class="sub">Highest two-month forecasts across all ${nStocks}.</p>
       <ul class="ox-bars">${tops.map(x => `<li><b><a href="${stockHref(x.t, x.sector)}">${x.t}</a></b><i style="width:${(x.avg / tops[0].avg * 100).toFixed(0)}%"></i><span>${pct(x.avg, 0)}</span></li>`).join('')}</ul></div>
       <ul class="ox-caps"><li><b>Average</b> of EGARCH and TimesFM</li><li><a href="#/stocks">All sectors</a></li></ul>`));
-  bento.appendChild(el('div', { class: 'ox-frag span-4' }, `<div class="pane"><h3>Six more models, live</h3>
+  bento.appendChild(el('div', { class: 'ox-frag span-4' }, `<div class="pane"><h3>Lab</h3>
       <p class="sub">Linear regression, ARIMA, random forest, gradient boosting, LSTM and a Transformer, trained on all ${nStocks} stocks and scored on the last year.</p>
       <p class="ox-big" style="font-size:2rem">Lab</p><p class="sub" style="margin:0">Build a basket of any stocks, in shares or dollars, and see what every model expects.</p></div>
       <ul class="ox-caps"><li><a href="#/lab">Open the Lab</a></li><li><a href="#/portfolio">Track your holdings</a></li></ul>`));
@@ -650,8 +650,8 @@ function renderStocks(view, arg) {
   view.appendChild(el('p', { class: 'crumb' }, `<a href="#/stocks">${ICON_BACK} All sectors</a>`));
   view.appendChild(sectorSwitch(SECTOR));
   view.appendChild(el('header', { class: 'pagehead' }, `
-    <h1>${esc(meta.short || sectorName())}, <span>${numWord(STATS.length)} stocks, one scale.</span></h1>
-    <p>${meta.etf ? `The ten largest holdings of the ${esc(meta.etf)} Select Sector SPDR fund` : 'The ten largest U.S.-listed passenger airlines'}, each with a two-month volatility forecast. Sort any column; open a stock for its full risk read, track record and news.
+    <h1>${esc(sectorName())}</h1>
+    <p>${meta.etf ? `Top ten holdings of the ${esc(meta.etf)} fund.` : 'Ten largest U.S. passenger airlines.'} Two-month volatility forecast for each.
     ${(DATA.not_modelled || []).length ? `<br><small>Not modelled yet (less than a year of prices): ${DATA.not_modelled.map(esc).join(', ')}.</small>` : ''}</p>`));
   if (meta.avg != null) view.appendChild(el('div', { class: 'sx-cells sec-cells' }, `
     <div><p class="l">Sector forecast</p><p class="v">${pct(meta.avg, 1)} <small>equal-weight</small></p></div>
@@ -1429,9 +1429,8 @@ function renderPortfolio(view) {
   const reg = currentRegime();
 
   view.appendChild(el('header', { class: 'pagehead' }, `
-    <h1>How ${esc(sectorName())} stocks <span>move together.</span></h1>
-    <p>The sector's regime, how much of each stock's risk is shared with the sector, and what that means for a
-    portfolio holding all ${numWord(tickers.length)}. Pick another sector below, or track your own holdings across all of them.</p>`));
+    <h1>Portfolio</h1>
+    <p>Your own holdings, and how the ${esc(sectorName())} stocks move together.</p>`));
   view.appendChild(sectorSwitch(SECTOR, (id) => '#/portfolio/' + id));
   const own = el('section', { class: 'section', id: 'holdings', 'aria-labelledby': 'meTitle' });
   own.innerHTML = `<h2 id="meTitle">Your holdings <span class="tag live" style="vertical-align:middle">Live</span></h2>
@@ -1613,9 +1612,8 @@ function renderSectors(view, arg) {
   if (arg) view.appendChild(el('p', { class: 'notlive', role: 'status', style: 'margin-bottom:1.2rem' }, `Sentinel doesn't cover “${esc(arg)}”. Pick a sector below, or search the Lab for any of the ${Object.keys(MARKET.stocks).length} stocks.`));
   const secs = ALL_SECTORS();
   view.appendChild(el('header', { class: 'pagehead' }, `
-    <h1>${NUM_WORDS[secs.length].replace(/^./, c => c.toUpperCase())} sectors, <span>one scale.</span></h1>
-    <p>Each sector's two-month volatility forecast, from the equal-weight average of its ten largest stocks, with the
-    same models as every stock: EGARCH and TimesFM. Sort any column; open a sector for its stocks.</p>`));
+    <h1>Sectors</h1>
+    <p>Two-month volatility forecast for each sector, from an equal-weight average of its ten largest stocks.</p>`));
   const all = secs.flatMap(x => x.realized.values.slice(-126).concat(x.forecast_path || [])).filter(isNum);
   const range = [Math.min(...all), Math.max(...all)];
   const keep = [SCALE, SECTOR_MED];
@@ -1817,9 +1815,8 @@ function renderBasket(root, { key, models }) {
 function renderLab(view) {
   const n = Object.keys(MARKET.stocks).length;
   view.appendChild(el('header', { class: 'pagehead' }, `
-    <h1>Ten models, <span>one question: how big is the next move?</span></h1>
-    <p>Sentinel's production models and six textbook ones, all forecasting the same thing for the same ${n} stocks:
-    volatility over the next ~2 months. Build a basket to see what each expects, then check how each one has done.</p>`));
+    <h1>Lab</h1>
+    <p>Sentinel's four models and six study models, each forecasting two-month volatility for the same stocks.</p>`));
 
   // playground
   const play = el('section', { class: 'section', 'aria-labelledby': 'playTitle' });
@@ -1978,9 +1975,8 @@ function termLink(label, term) {
 
 function renderGlossary(view, arg) {
   view.appendChild(el('header', { class: 'pagehead' }, `
-    <h1>Plain-English <span>definitions.</span></h1>
-    <p>Every model, metric and term used across Sentinel, defined for a general reader. Dotted-underlined words
-    elsewhere on the site link here.</p>`));
+    <h1>Glossary</h1>
+    <p>Terms used on the site. Dotted-underlined words link here.</p>`));
   const bar = el('div', { class: 'glossbar' });
   bar.innerHTML = `<input id="glossSearch" type="search" placeholder="Search terms" aria-label="Search glossary" />
     <nav class="glossjump" aria-label="Glossary sections">${GLOSSARY.map(([c]) => `<a href="#gl-${slug(c)}">${c}</a>`).join('')}</nav>`;

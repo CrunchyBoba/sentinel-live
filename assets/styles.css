@@ -923,7 +923,7 @@ p { max-width: 64ch; }
 @media (min-width: 861px) {
   .subnav, .nav a[data-tab="stocks"][aria-current="page"] + .subnav { display: none; position: absolute; top: 100%; left: 0; z-index: 60; margin: 0; padding: .4rem; min-width: 230px;
     background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--r); box-shadow: 0 12px 32px rgba(0,0,0,.35); }
-  .navdrop:hover .subnav, .navdrop:focus-within .subnav { display: block; }
+  .nav .navdrop:hover a[data-tab] + .subnav, .nav .navdrop:focus-within a[data-tab] + .subnav { display: block; }
   .navdrop::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 6px; }
 }
 .subnav a { display: flex; justify-content: space-between; gap: .6rem; padding: .28rem .6rem; border-radius: 6px; font-size: .86rem; color: var(--ink-2); text-decoration: none; }
