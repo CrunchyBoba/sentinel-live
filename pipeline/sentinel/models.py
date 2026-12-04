@@ -16,6 +16,7 @@ Units: returns are daily log returns x100 (percent). Volatility is annualized %.
 
 from __future__ import annotations
 
+import time
 import warnings
 
 import numpy as np
@@ -36,6 +37,26 @@ def download_prices(tickers: list[str], start: str = START):
     raw = yf.download(tickers, start=start, progress=False, auto_adjust=False, threads=True)
     prices = raw["Close"].reindex(columns=tickers)
     volume = raw["Volume"].reindex(columns=tickers)
+    # Yahoo sometimes drops a ticker when many jobs download at once (rate limiting):
+    # retry each missing one on its own, after a pause.
+    for attempt in range(3):
+        missing = [t for t in tickers if prices[t].isna().all()]
+        if not missing:
+            break
+        time.sleep(5 * (attempt + 1))
+        for t in missing:
+            try:
+                one = yf.download(t, start=start, progress=False, auto_adjust=False, threads=False)
+            except Exception:
+                continue
+            if one is None or one.empty:
+                continue
+            close, vol = one["Close"], one["Volume"]
+            close = close.iloc[:, 0] if isinstance(close, pd.DataFrame) else close
+            vol = vol.iloc[:, 0] if isinstance(vol, pd.DataFrame) else vol
+            idx = prices.index.union(close.index)
+            prices, volume = prices.reindex(idx), volume.reindex(idx)
+            prices[t], volume[t] = close.reindex(idx), vol.reindex(idx)
     prices = prices.dropna(how="all")
     prices = prices.loc[:last_closed_day(prices.index)]
     return prices, volume.reindex(prices.index)

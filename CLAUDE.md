@@ -82,9 +82,8 @@ Routes: `#/stocks` (12 sectors), `#/stocks/<sector>`, `#/stocks/<sector>/<TICKER
   `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`.
 
 ## Known issues / open items (keep this list current)
-- **Workflow file not yet pushed (2026-12-04):** the stored GitHub token lacks the `workflow` scope, so the new
-  `.github/workflows/daily-update.yml` (matrix version) was not pushed. Until the owner updates it on GitHub, the
-  old workflow runs the deleted `update_model.py` and the new data does not refresh automatically.
+- Yahoo can drop tickers when the 12 sector jobs download at once; `download_prices` retries missing ones
+  individually. A ticker still missing is listed under the sector's `not_modelled` for that day.
 - Live forecasts logged before 2026-12-04 were made around 19:30 UTC from intraday prices (old cron drift). The
   pipeline now drops an unfinished bar and the cron is 22:30 UTC.
 - FAA "Airport Closures" includes partial NOTAM-style closures, so the globe's FAA ring can over-flag.
