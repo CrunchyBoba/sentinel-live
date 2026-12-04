@@ -915,3 +915,57 @@ p { max-width: 64ch; }
 .ox-hero h1 { font-size: clamp(2.8rem, 5.6vw, 5.2rem); }
 .ox-hero h1 span { font-size: .62em; line-height: 1.1; letter-spacing: -.03em; margin-top: .25em; }
 .ox-ridge { height: clamp(400px, calc(100vh - 440px), 580px); }
+
+/* ---------- sectors: sub-navigation, switcher, sector pages ---------- */
+.navdrop { position: relative; }
+.subnav { list-style: none; margin: .15rem 0 .4rem 1.9rem; padding: 0 0 0 .6rem; border-left: 1px solid var(--line); display: none; }
+.nav a[data-tab="stocks"][aria-current="page"] + .subnav, .subnav:focus-within { display: block; }
+@media (min-width: 861px) {
+  .subnav, .nav a[data-tab="stocks"][aria-current="page"] + .subnav { display: none; position: absolute; top: 100%; left: 0; z-index: 60; margin: 0; padding: .4rem; min-width: 230px;
+    background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--r); box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+  .navdrop:hover .subnav, .navdrop:focus-within .subnav { display: block; }
+  .navdrop::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 6px; }
+}
+.subnav a { display: flex; justify-content: space-between; gap: .6rem; padding: .28rem .6rem; border-radius: 6px; font-size: .86rem; color: var(--ink-2); text-decoration: none; }
+.subnav a span { font-family: var(--mono); font-size: .74rem; color: var(--ink-3); }
+.subnav a:hover { background: color-mix(in srgb, var(--sel) 60%, transparent); color: var(--ink); }
+.subnav a[aria-current="page"] { background: var(--sel); color: var(--ink); font-weight: 600; }
+.secswitch { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0 0 1.2rem; }
+.secswitch a { font-size: .82rem; padding: .28rem .7rem; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-2); text-decoration: none; }
+.secswitch a:hover { border-color: var(--line-strong); color: var(--ink); }
+.secswitch a[aria-current="page"] { background: var(--sel); border-color: var(--line-strong); color: var(--ink); font-weight: 600; }
+.crumb { margin: 0 0 .4rem; font-size: .86rem; }
+.crumb a { display: inline-flex; align-items: center; gap: .3rem; text-decoration: none; color: var(--ink-3); }
+.crumb svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.crumb svg.flip, svg.flip { transform: scaleX(-1); }
+.sec-cells { margin: 0 0 1.4rem; }
+.secgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
+.secgrid h3 { margin: 0 0 .4rem; font-size: 1rem; }
+.secgrid h3 small { font-family: var(--mono); font-weight: 400; color: var(--ink-3); margin-left: .3rem; }
+.sx-pick .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: .82rem; margin: 0 .5rem; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; }
+
+/* ---------- news ---------- */
+.news-sig { margin: .2rem 0 .8rem; }
+.newslist { list-style: none; margin: .9rem 0 0; padding: 0; display: grid; gap: .1rem; }
+.newslist a { display: grid; grid-template-columns: 76px 1fr; grid-template-rows: auto auto; column-gap: .9rem; row-gap: .2rem; padding: .7rem .4rem; border-radius: 8px; text-decoration: none; color: var(--ink); border-bottom: 1px solid var(--line); }
+.newslist a:hover { background: color-mix(in srgb, var(--sel) 55%, transparent); }
+.newslist img, .newslist .noimg { grid-row: 1 / span 2; width: 76px; height: 57px; object-fit: cover; border-radius: 6px; background: var(--track); }
+.newslist .noimg { display: grid; place-items: center; font-family: var(--mono); font-size: .8rem; color: var(--ink-3); text-transform: uppercase; }
+.newslist .hl { font-weight: 500; line-height: 1.35; }
+.newslist .meta { font-size: .8rem; color: var(--ink-3); }
+.newslist .cat { font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); border: 1px solid var(--line-strong); border-radius: 4px; padding: .02rem .35rem; margin-right: .45rem; }
+.newslist .c-legal, .newslist .c-bankruptcy { color: var(--crisis); border-color: color-mix(in srgb, var(--crisis) 50%, transparent); }
+.newslist .c-earnings, .newslist .c-guidance { color: var(--link); border-color: color-mix(in srgb, var(--link) 50%, transparent); }
+.newslist .c-leadership, .newslist .c-deal { color: var(--stress); border-color: color-mix(in srgb, var(--stress) 50%, transparent); }
+
+/* ---------- basket: holdings and Lab playground ---------- */
+.basket .entryform { grid-template-columns: 2fr 1fr auto auto; max-width: 760px; margin-bottom: 1rem; }
+.basket input, .basket select, #labPick { width: 100%; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line-strong); border-radius: 8px; padding: .5rem .65rem; }
+.formmsg { grid-column: 1 / -1; margin: 0; font-size: .86rem; color: var(--ink-3); min-height: 1.2em; }
+.wtable.bk td small { color: var(--ink-3); font-family: var(--body); }
+.wtable tr.hl td { background: color-mix(in srgb, var(--sel) 55%, transparent); font-weight: 600; }
+.wtable .bar.neg { background: var(--crisis); }
+.btn.x { padding: .1rem .55rem; min-height: 0; font-size: 1rem; line-height: 1.4; }
+@media (max-width: 860px) { .basket .entryform { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 600px) { .secswitch { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .3rem; scrollbar-width: thin; } .secswitch a { flex: none; } }

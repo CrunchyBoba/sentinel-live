@@ -31,7 +31,6 @@ from sentinel import track as T  # noqa: E402
 from sentinel import universe as U  # noqa: E402
 from sentinel.output import days, num, nums, read_json, write_json  # noqa: E402
 
-LEGACY_FILE = os.path.join(C.DATA, "sentinel_data.json")   # read by the pre-sector site; removed with it
 
 
 def company_info(t: str, prev: dict) -> dict:
@@ -192,8 +191,6 @@ def run_sector(sector_id: str, universe: dict, tfm, args) -> dict:
                          "first_live": live.min() if len(live) else None})
     out["pipeline"] = {"models": status, "seconds": round(time.time() - t0)}
     size = write_json(out_file, out)
-    if sector_id == "airlines":
-        write_json(LEGACY_FILE, out)
     print(f"[{sector_id}] wrote {out_file} ({size / 1024:.0f} KB) in {time.time() - t0:.0f}s")
     return {"sector": sector_id, "seconds": round(time.time() - t0)}
 

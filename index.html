@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0e12'/%3E%3Cpath d='M4 20C10 20 12 9 16 9s6 8 12 4' fill='none' stroke='%234fd1a1' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" />
   <title>Sentinel — Risk Intelligence</title>
-  <meta name="description" content="Sentinel: risk intelligence built on data and tested against outcomes. Volatility forecasts for U.S. equities, beginning with the eight major airlines, re-run daily and scored in public." />
+  <meta name="description" content="Sentinel: risk intelligence built on data and tested against outcomes. Volatility forecasts for 120 U.S. stocks across the 11 S&amp;P 500 sectors and airlines, re-run daily and scored in public, with news and a live model lab." />
   <script>
     /* Night mode is the default. Only a choice made on this design switches it; older saved preferences are ignored. */
     try { if (localStorage.getItem('sentinel-theme-v2') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}
@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="vendor/maplibre-gl.css" />
-  <link rel="stylesheet" href="assets/styles.css?v=2026-11-03d" />
+  <link rel="stylesheet" href="assets/styles.css?v=2026-12-04e" />
 </head>
 <body>
   <a class="skip" href="#view">Skip to content</a>
@@ -43,8 +43,11 @@
         <nav class="nav" id="tabs" aria-label="Primary">
           <a href="#/overview" data-tab="overview">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg>Overview</a>
+          <div class="navdrop">
           <a href="#/stocks" data-tab="stocks">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 16V9M12 16V5M17 16v-4"/></svg>Stocks<span class="nav-count" id="navCount"></span></a>
+            <ul class="subnav" id="subnav" aria-label="Sectors"></ul>
+          </div>
           <a href="#/portfolio" data-tab="portfolio">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v8l6 4.5"/></svg>Portfolio</a>
           <a href="#/globe" data-tab="globe">
@@ -92,7 +95,7 @@
   <script src="vendor/chart.umd.js"></script>
   <script src="vendor/topojson-client.min.js"></script>
   <script src="vendor/maplibre-gl.js"></script>
-  <script src="assets/globe.js?v=2026-11-03d"></script>
-  <script src="assets/app.js?v=2026-11-03d"></script>
+  <script src="assets/globe.js?v=2026-12-04e"></script>
+  <script src="assets/app.js?v=2026-12-04e"></script>
 </body>
 </html>

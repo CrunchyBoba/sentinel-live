@@ -1,14 +1,50 @@
 /* ============================================================
    Sentinel — single-page research site
-   Loads data/sentinel_data.json (written daily by pipeline/update_model.py)
-   and renders Overview / Stocks / Portfolio / Globe / Lab / Glossary.
+   Reads data/market.json (all sectors), data/sectors/<id>.json (one sector's
+   stocks, loaded on demand), data/news/<id>.json, data/lab.json and
+   data/correlation.json, all written daily by the pipeline (pipeline/update_*.py).
+   Renders Overview / Stocks (sectors > sector > stock) / Portfolio / Globe / Lab / Glossary.
    ============================================================ */
 
 'use strict';
 
 /* ---------- global data ---------- */
-let DATA = null;
+let DATA = null;           // the current sector's file (data/sectors/<id>.json)
+let SECTOR = null;         // its id
+let MARKET = null;         // data/market.json: every sector and stock in summary
+let LAB = null, CORR = null;
+const SECTOR_CACHE = {}, NEWS_CACHE = {};
 let WORLD = null;          // world-110m.json, loaded on first Globe visit
+
+async function getJSON(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
+  return r.json();
+}
+const ALL_SECTORS = () => (MARKET && MARKET.sectors) || [];
+const sectorMeta = (id) => ALL_SECTORS().find(x => x.id === id);
+const sectorOf = (t) => MARKET && MARKET.stocks[t] ? MARKET.stocks[t].sector : null;
+const stockHref = (t, sec) => `#/stocks/${sec || SECTOR || sectorOf(t)}/${t}`;
+const sectorName = (id = SECTOR) => (sectorMeta(id) || {}).name || id;
+const NUM_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const numWord = (n) => NUM_WORDS[n] || String(n);
+/* Make one sector's file the current DATA (cached after the first load). */
+async function useSector(id) {
+  if (SECTOR === id && DATA) return;
+  if (!SECTOR_CACHE[id]) SECTOR_CACHE[id] = await getJSON(`data/sectors/${id}.json`);
+  DATA = SECTOR_CACHE[id]; SECTOR = id;
+  REGIME_BY_DATE = null; trendSvg.range = null;
+  computeStats();
+}
+async function loadNews(id) {
+  if (!NEWS_CACHE[id]) NEWS_CACHE[id] = await getJSON(`data/news/${id}.json`).catch(() => ({}));
+  return NEWS_CACHE[id];
+}
+async function loadLab() {
+  if (!LAB) LAB = await getJSON('data/lab.json').catch(() => null);
+  if (!CORR) CORR = await getJSON('data/correlation.json').catch(() => null);
+}
+const cleanName = (n) => String(n || '').replace(/,?\s+(Inc\.?|Incorporated|Corporation|Corp\.?|Co\.?|Company|Holdings?|Group|plc|Ltd\.?|N\.V\.|S\.A\.|Class [A-Z]|Cl [A-Z])$/i, '').replace(/,?\s+(Inc\.?|Corp\.?|Holdings?)$/i, '').trim();
 
 /* Company one-liners (used where Yahoo's summary is missing). */
 const AIRLINE_NAMES = {
@@ -87,7 +123,7 @@ function stockStats(t) {
   return {
     t,
     name: (s.info && s.info.shortName) || AIRLINE_NAMES[t] || t,
-    short: AIRLINE_NAMES[t] || t,
+    short: AIRLINE_NAMES[t] || cleanName((s.info && s.info.shortName) || (MARKET && MARKET.stocks[t] && MARKET.stocks[t].name)) || t,
     recent: rv.length ? rv[rv.length - 1] : null,
     eg: fa.egarch, tf: fa.timesfm_alone, tfT: fa.timesfm_together,
     avg,
@@ -111,7 +147,7 @@ function computeStats() {
 const statOf = (t) => STATS.find(s => s.t === t);
 const xPct = (v) => ((v - SCALE.lo) / (SCALE.hi - SCALE.lo) * 100).toFixed(2) + '%';
 /* Typical size of a one-standard-deviation move over the horizon. */
-const horizonMove = (annVol) => isNum(annVol) ? annVol * Math.sqrt((DATA.horizon_days || 42) / 252) : null;
+const horizonMove = (annVol) => isNum(annVol) ? annVol * Math.sqrt(42 / 252) : null;
 
 /* ---------- regimes ---------- */
 const REGIMES = ['Calm', 'Stressed', 'Crisis'];
@@ -135,8 +171,8 @@ function regimeByDate() {
   return REGIME_BY_DATE;
 }
 const REGIME_WORDS = {
-  Calm: 'Airline stocks are moving quietly; swings tend to stay small.',
-  Stressed: 'Swings across the airline sector are larger than usual, so forecasts lean higher.',
+  Calm: 'Stocks in this sector are moving quietly; swings tend to stay small.',
+  Stressed: 'Swings across the sector are larger than usual, so forecasts lean higher.',
   Crisis: 'The sector is in a high-volatility shock; expect large daily moves.',
 };
 
@@ -177,7 +213,7 @@ function setTheme(theme, rerender) {
   document.documentElement.dataset.theme = theme;
   $('#themeSwitch').setAttribute('aria-checked', theme === 'dark' ? 'true' : 'false');
   try { localStorage.setItem('sentinel-theme-v2', theme); } catch (e) {}
-  if (rerender && DATA) { const y = scrollY; router(true); scrollTo(0, y); }
+  if (rerender && MARKET) { const y = scrollY; router(true); scrollTo(0, y); }
 }
 
 /* ============================================================
@@ -195,21 +231,44 @@ let activeCharts = [];
 let routeCleanup = [];
 function destroyCharts() { activeCharts.forEach(c => { try { c.destroy(); } catch (e) {} }); activeCharts = []; }
 
-function router(keepFocus) {
-  destroyCharts(); tip.hide();
-  routeCleanup.forEach(f => f()); routeCleanup = [];
+let ROUTE_TOKEN = 0;
+async function router(keepFocus) {
+  const token = ++ROUTE_TOKEN;
   const hash = location.hash.replace(/^#\/?/, '') || 'overview';
-  const [tab, arg] = hash.split('/');
+  const parts = hash.split('/').map(x => decodeURIComponent(x));
+  const tab = parts[0];
+  let arg = parts[1], fn = (ROUTES[tab] || ROUTES.overview).fn;
   const route = ROUTES[tab] || ROUTES.overview;
   const key = ROUTES[tab] ? tab : 'overview';
   const view = $('#view');
-  view.innerHTML = '';
   $$('#tabs a').forEach(a => { if (a.dataset.tab === key) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  drawSubnav(tab === 'stocks' ? parts[1] : null);
   closeMenu();
   document.title = `${route.title} — Sentinel`;
   try {
-    route.fn(view, arg && decodeURIComponent(arg));
+    // load what the page needs first; a slow load never draws over a newer page
+    if (tab === 'stocks' && arg) {
+      if (sectorMeta(arg)) {
+        await useSector(arg);
+        const t = parts[2] && parts[2].toUpperCase();
+        if (t) { arg = t; document.title = `${t} — Sentinel`; } else { arg = null; document.title = `${sectorName()} — Sentinel`; }
+        fn = renderStocks;
+      } else {
+        const sec = sectorOf(arg.toUpperCase());          // old links: #/stocks/DAL
+        if (sec) { location.replace(`#/stocks/${sec}/${arg.toUpperCase()}`); return; }
+        fn = renderSectors;
+      }
+    } else if (tab === 'stocks') fn = renderSectors;
+    else if (tab === 'portfolio') { const id = sectorMeta(arg) ? arg : (SECTOR || 'airlines'); await useSector(id); arg = id; }
+    else if (tab === 'globe') await useSector('airlines');
+    else if (tab === 'lab') await loadLab();
+    if (token !== ROUTE_TOKEN) return;
+    destroyCharts(); tip.hide();
+    routeCleanup.forEach(f => f()); routeCleanup = [];
+    view.innerHTML = '';
+    fn(view, arg);
   } catch (e) {
+    if (token !== ROUTE_TOKEN) return;
     console.error(e);
     view.innerHTML = `<div class="errorbox"><h2>This page couldn't be drawn</h2>
       <p>Something went wrong showing this page, possibly during a data update. Reloading usually fixes it.</p>
@@ -251,7 +310,7 @@ function buildLadder(current) {
   STATS.forEach((s, idx) => {
     const li = el('li', { style: `--i:${idx}` });
     const label = `${s.short}: model average ${pct(s.avg)}, range ${pct(s.lo)} to ${pct(s.hi)}, recent ${pct(s.recent)}`;
-    li.innerHTML = `<a class="lrow${s.t === current ? ' is-current' : ''}" href="#/stocks/${s.t}" data-t="${s.t}" aria-label="${esc(label)}"${s.t === current ? ' aria-current="true"' : ''}>
+    li.innerHTML = `<a class="lrow${s.t === current ? ' is-current' : ''}" href="${stockHref(s.t)}" data-t="${s.t}" aria-label="${esc(label)}"${s.t === current ? ' aria-current="true"' : ''}>
       <span class="who"><b>${s.t}</b><span>${esc(s.short)}</span></span>
       ${ladderTrack(s)}
       <span class="val">${pct(s.avg, 0)} <small>${pct(s.lo, 0)}–${pct(s.hi, 0)}</small></span></a>`;
@@ -273,145 +332,122 @@ const ladderKey = () => `<p class="ladder-key">
 /* ============================================================
    OVERVIEW
    ============================================================ */
+function bdays(from, n) {
+  const out = [], d = new Date(from + 'T12:00:00Z');
+  while (out.length < n) { d.setUTCDate(d.getUTCDate() + 1); const w = d.getUTCDay(); if (w && w < 6) out.push(d.toISOString().slice(0, 10)); }
+  return out;
+}
+const sectorCode = (x) => x.etf || 'AIR';
+/* A ladder (one shared scale) of all twelve sectors. */
+function sectorLadder() {
+  const list = ALL_SECTORS().slice().sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1));
+  const keep = [SCALE, SECTOR_MED];
+  const vals = list.flatMap(x => [x.lo, x.hi, x.recent]).filter(isNum);
+  SCALE = { lo: Math.floor(Math.min(...vals) / 10) * 10, hi: Math.ceil(Math.max(...vals) / 10) * 10 };
+  SECTOR_MED = median(list.map(x => x.avg));
+  const wrap = el('div'), ul = el('ul', { class: 'ladder' });
+  list.forEach((x, i) => ul.appendChild(el('li', { style: `--i:${i}` }, `<a class="lrow" href="#/stocks/${x.id}" data-id="${x.id}" aria-label="${esc(`${x.name}: forecast ${pct(x.avg)}, recent ${pct(x.recent)}`)}">
+    <span class="who"><b>${sectorCode(x)}</b><span>${esc(x.short)}</span></span>${ladderTrack(x)}
+    <span class="val">${pct(x.avg, 0)} <small>${pct(x.lo, 0)}–${pct(x.hi, 0)}</small></span></a>`)));
+  wrap.appendChild(ul);
+  const ticks = []; for (let v = SCALE.lo; v <= SCALE.hi; v += (SCALE.hi - SCALE.lo > 60 ? 20 : 10)) ticks.push(`<span style="left:${xPct(v)}">${v}%</span>`);
+  wrap.appendChild(el('div', { class: 'lscale', 'aria-hidden': 'true' }, `<span></span><span class="ticks">${ticks.join('')}</span><span></span>`));
+  bindTip(wrap, '.lrow', (n) => { const x = sectorMeta(n.dataset.id); return `<span class="t-h">${esc(x.name)}</span>${tipRows([['Model average', pct(x.avg)], ['EGARCH', pct(x.egarch)], ['TimesFM', pct(x.timesfm)], ['Recent (20-day)', pct(x.recent)], ['Most volatile stock', x.top || '—']])}<span class="t-n">Equal-weight average of its ${x.tickers.length} stocks. Typical move over ~2 months: ±${pct(horizonMove(x.avg), 0)}.</span>`; });
+  [SCALE, SECTOR_MED] = keep;
+  return wrap;
+}
+
 function renderOverview(view) {
-  const reg = currentRegime();
-  const hi = STATS[0], lo = STATS[STATS.length - 1];
-  const T = DATA.track && DATA.track.sector;
-  const eg = T && T.egarch;
+  const reg = marketRegime();
+  const secs = ALL_SECTORS().slice().sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1));
+  const top6 = secs.slice(0, 6), hi = secs[0], lo = secs[secs.length - 1];
+  const nStocks = Object.keys(MARKET.stocks).length;
+  const stocks = Object.values(MARKET.stocks).sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1));
 
   const hero = el('section', { class: 'ox-hero', 'aria-labelledby': 'ovTitle' });
   hero.innerHTML = `<h1 id="ovTitle">Risk intelligence.<span>Built on data. Tested against outcomes.</span></h1>
-    <div><p class="lead">Volatility forecasts for U.S. equities, beginning with the eight major airlines. Re-run after every trading day and scored against what actually happened.</p>
-      <div class="ox-actions"><a class="btn primary" href="#/stocks">Compare the eight ${ICON_ARROW}</a><a class="btn" href="#/lab">How the models work</a></div>
+    <div><p class="lead">Volatility forecasts for ${nStocks} U.S. stocks: the ten largest in each of the eleven S&amp;P 500 sectors, plus the major airlines. Re-run after every trading day and scored against what actually happened.</p>
+      <div class="ox-actions"><a class="btn primary" href="#/stocks">Compare the ${numWord(secs.length)} sectors ${ICON_ARROW}</a><a class="btn" href="#/lab">Try the models in the Lab</a></div>
       <p class="nfa"><a href="#disclaimer" data-nfa>Not financial advice.</a> Research and education only.</p></div>`;
   view.appendChild(hero);
 
   const fig = el('figure', { class: 'ox-fig' });
-  fig.innerHTML = `<figcaption class="ox-fighead"><span class="cap"><b>The sector, day by day</b>12 months, then the forecast. Taller and brighter means more volatile. ${TOUCH() ? 'Tap to read any day.' : 'Hover to read any day.'}</span>
+  fig.innerHTML = `<figcaption class="ox-fighead"><span class="cap"><b>The six most volatile sectors</b>12 months, then the forecast. Taller and brighter means more volatile. ${TOUCH() ? 'Tap to read any day.' : 'Hover to read any day; click to open a sector.'}</span>
       <span class="ctl"><span class="k" id="ridgeKey"></span>
         <span class="seg" role="group" aria-label="Chart view"><button type="button" data-v="field">Characters</button><button type="button" data-v="ridge">Ridges</button></span></span></figcaption>
-    <div class="ox-ridge"><canvas id="cRidge" role="img" tabindex="0" aria-label="${esc(`Volatility of the eight airlines over the past twelve months and forecast for the next two. Forecasts: ${STATS.map(s => `${s.t} ${pct(s.avg, 0)}`).join(', ')}. Use arrow keys to read any day, Enter to open a carrier.`)}"></canvas></div><p class="sr" id="ridgeLive" aria-live="polite"></p>`;
+    <div class="ox-ridge"><canvas id="cRidge" role="img" tabindex="0" aria-label="${esc(`Volatility of the six most volatile sectors over the past twelve months and forecast for the next two: ${top6.map(x => `${x.name} ${pct(x.avg, 0)}`).join(', ')}. Use arrow keys to read any day, Enter to open a sector.`)}"></canvas></div><p class="sr" id="ridgeLive" aria-live="polite"></p>`;
   view.appendChild(fig);
 
-  const rail = el('section', { class: 'ox-rail', 'aria-label': 'Sector status' });
-  const dh = eg && eg.all && eg.all.day, ds2 = eg && eg.since && eg.since.day;
+  const rail = el('section', { class: 'ox-rail', 'aria-label': 'Market status' });
   rail.innerHTML = `
-    ${reg ? `<div><p class="l">Market regime</p><p class="v">${esc(reg.name)} <small>${pct(reg.p * 100, 0)}</small></p><p class="s">${termLink('What is a regime?', 'Regime')}</p></div>` : ''}
-    <div><p class="l">Sector median</p><p class="v">${pct(SECTOR_MED, 1)}</p><p class="s">Forecast, annualized</p></div>
-    <div><p class="l">Highest forecast</p><p class="v">${hi.t} <small>${pct(hi.avg, 0)}</small></p><p class="s">${esc(hi.short)}</p></div>
-    <div><p class="l">Lowest forecast</p><p class="v">${lo.t} <small>${pct(lo.avg, 0)}</small></p><p class="s">${esc(lo.short)}</p></div>
-    ${dh ? `<div><p class="l">EGARCH next-day check</p><p class="v">${pct(dh.hit * 100, 0)} <small>target 95%</small></p><p class="s${ds2 && ds2.verdict !== 'ok' ? ' warn' : ''}">${ds2 ? `${ds2.inside} of ${ds2.n} since ${esc(shortDate(DATA.track.start))}` : 'Moves inside the range'}</p></div>` : ''}`;
+    ${reg ? `<div><p class="l">S&amp;P 500 regime</p><p class="v">${esc(reg.name)} <small>${pct(reg.p * 100, 0)}</small></p><p class="s">${termLink('What is a regime?', 'Regime')}</p></div>` : ''}
+    <div><p class="l">Most volatile sector</p><p class="v">${esc(hi.short)} <small>${pct(hi.avg, 0)}</small></p><p class="s"><a href="#/stocks/${hi.id}">Open the sector</a></p></div>
+    <div><p class="l">Calmest sector</p><p class="v">${esc(lo.short)} <small>${pct(lo.avg, 0)}</small></p><p class="s"><a href="#/stocks/${lo.id}">Open the sector</a></p></div>
+    <div><p class="l">Most volatile stock</p><p class="v">${stocks[0].t} <small>${pct(stocks[0].avg, 0)}</small></p><p class="s">${esc(cleanName(stocks[0].name))}</p></div>
+    <div><p class="l">Stocks covered</p><p class="v">${nStocks}</p><p class="s">${secs.length} sectors, refreshed quarterly</p></div>`;
   view.appendChild(rail);
 
   view.appendChild(el('p', { class: 'ox-say' }, `Returns are close to unpredictable. Volatility isn't: calm and wild stretches bunch together. <b>Sentinel measures the size of the next move.</b>`));
 
-  // product fragments
-  const bento = el('section', { class: 'ox-bento', 'aria-label': 'Sector detail' });
-  bento.appendChild(el('h2', { class: 'sr' }, 'Sector detail'));
+  const bento = el('section', { class: 'ox-bento', 'aria-label': 'Market detail' });
+  bento.appendChild(el('h2', { class: 'sr' }, 'Market detail'));
   const f1 = el('div', { class: 'ox-frag span-7' });
-  const p1 = el('div', { class: 'pane' }, `<h3>Forecast, all eight</h3><p class="sub">Expected over the ${esc(DATA.horizon_label || 'next ~2 months')}, highest first, on one shared scale.</p>`);
-  p1.appendChild(buildLadder());
+  const p1 = el('div', { class: 'pane' }, `<h3>Forecast, all ${numWord(secs.length)} sectors</h3><p class="sub">Each sector is the equal-weight average of its stocks, expected over the ${esc(MARKET.horizon_label || 'next ~2 months')}, highest first.</p>`);
+  p1.appendChild(sectorLadder());
   p1.appendChild(el('div', { style: 'margin-top:.7rem' }, ladderKey()));
-  f1.appendChild(p1);
-  bento.appendChild(f1);
+  f1.appendChild(p1); bento.appendChild(f1);
   if (reg) {
     bento.appendChild(el('div', { class: 'ox-frag span-5' }, `<div class="pane" style="display:flex;flex-direction:column"><h3>Market regime</h3>
-      <p class="sub">Past 12 months, from the ${termLink('HMM')}.</p>
+      <p class="sub">The S&amp;P 500 (SPY), past 12 months, from the ${termLink('HMM')}.</p>
       <p class="ox-regime-now">${esc(reg.name)} <small>${pct(reg.p * 100, 0)} likely</small></p>
-      <div class="canvas-box" style="flex:1;min-height:220px;height:auto" role="img" aria-label="${esc(regimeSummary())}"><canvas id="cOvRegime"></canvas></div>
+      <div class="canvas-box" style="flex:1;min-height:220px;height:auto" role="img" aria-label="${esc(`S&P 500 regime over the past year; today ${reg.name} at ${pct(reg.p * 100, 0)}.`)}"><canvas id="cOvRegime"></canvas></div>
       <div class="keyrow">${REGIMES.map(k => `<span><i class="dot" style="background:${regimeColor(k)}"></i>${k} ${pct((reg.all[k] || 0) * 100, 0)}</span>`).join('')}</div></div>`));
   }
-  if (T) {
-    const names = (DATA.track.models) || {};
-    const row = (k) => { const m = T[k]; if (!m) return ''; const a2 = m.all || {}, si = m.since || {};
-      return `<tr><td>${esc(names[k] || k)}</td><td>${a2.day ? pct(a2.day.hit * 100, 0) : '—'}</td>
-        <td class="${si.day && si.day.verdict !== 'ok' ? 'bad' : ''}">${si.day ? `${si.day.inside}/${si.day.n}` : '—'}</td>
-        <td>${a2.m2 ? fmt(a2.m2.mae, 1) : '—'}</td></tr>`; };
-    bento.appendChild(el('div', { class: 'ox-frag span-4' }, `<div class="pane"><h3>How the models have done</h3>
-      <p class="sub">Next-day moves inside the 95% range, and the average two-month miss in points. Most of the full record is reconstructed.</p>
-      <table class="ox-score"><thead><tr><th scope="col">Model</th><th scope="col">Full record</th><th scope="col">Since ${esc(shortDate(DATA.track.start))}</th><th scope="col">2-mo miss</th></tr></thead>
-      <tbody>${Object.keys(T).map(row).join('')}</tbody></table></div>
-      <ul class="ox-caps"><li><b>Logged live</b> from ${esc(shortDate(DATA.track.first_live || DATA.track.start))}; earlier days reconstructed</li><li><b>Misses shown</b> as plainly as hits</li></ul>`));
+  const busy = secs.filter(x => x.news && isNum(x.news.pressure)).sort((a, b) => b.news.pressure - a.news.pressure);
+  if (busy.length) {
+    const maxP = busy[0].news.pressure || 1;
+    bento.appendChild(el('div', { class: 'ox-frag span-4' }, `<div class="pane"><h3>Where the news is</h3>
+      <p class="sub">${termLink('News pressure', 'News pressure')} by sector: how much important news its stocks had in the last 30 days.</p>
+      <ul class="ox-bars">${busy.slice(0, 6).map(x => `<li><b>${sectorCode(x)}</b><i style="width:${Math.max(2, x.news.pressure / maxP * 100).toFixed(0)}%"></i><span>${fmt(x.news.pressure, 2)}</span></li>`).join('')}</ul></div>
+      <ul class="ox-caps"><li><b>Real headlines</b>, linked to the source</li><li><b>Tone</b> from −1 to +1, not a price call</li></ul>`));
   }
-  const ops = el('div', { class: 'ox-frag span-4' }, `<div class="pane"><h3>Airborne at the last snapshot</h3>
-      <p class="sub" id="opsSub">Latest flight snapshot.</p><ul class="ox-bars" id="opsBars"><li><b>…</b><i style="width:0"></i><span></span></li></ul></div>
-      <ul class="ox-caps"><li><b>Daily snapshot</b> of flights and airport delays</li><li><a href="#/globe">Open the 3D globe</a></li></ul>`);
-  bento.appendChild(ops);
-  const pc1 = (DATA.portfolio && DATA.portfolio.pca_explained && DATA.portfolio.pca_explained[0]) || 0;
-  bento.appendChild(el('div', { class: 'ox-frag span-4' }, `<div class="pane"><h3>One shared factor</h3>
-      <p class="sub">How much of all eight stocks' movement a single factor explains.</p>
-      <p class="ox-big">${pct(pc1 * 100, 0)}</p><div class="ox-split" role="img" aria-label="${pct(pc1 * 100, 0)} shared"><i style="width:${(pc1 * 100).toFixed(1)}%"></i></div>
-      <p class="sub" style="margin:0">The carriers largely move as one, so combining them removes only part of the risk.</p></div>
-      <ul class="ox-caps"><li><b>${termLink('PCA', 'PCA')}</b> risk decomposition</li><li><a href="#/portfolio">See the portfolio view</a></li></ul>`));
+  const tops = stocks.slice(0, 6);
+  bento.appendChild(el('div', { class: 'ox-frag span-4' }, `<div class="pane"><h3>Most volatile stocks</h3>
+      <p class="sub">Highest two-month forecasts across all ${nStocks}.</p>
+      <ul class="ox-bars">${tops.map(x => `<li><b><a href="${stockHref(x.t, x.sector)}">${x.t}</a></b><i style="width:${(x.avg / tops[0].avg * 100).toFixed(0)}%"></i><span>${pct(x.avg, 0)}</span></li>`).join('')}</ul></div>
+      <ul class="ox-caps"><li><b>Average</b> of EGARCH and TimesFM</li><li><a href="#/stocks">All sectors</a></li></ul>`));
+  bento.appendChild(el('div', { class: 'ox-frag span-4' }, `<div class="pane"><h3>Six more models, live</h3>
+      <p class="sub">Linear regression, ARIMA, random forest, gradient boosting, LSTM and a Transformer, trained on all ${nStocks} stocks and scored on the last year.</p>
+      <p class="ox-big" style="font-size:2rem">Lab</p><p class="sub" style="margin:0">Build a basket of any stocks, in shares or dollars, and see what every model expects.</p></div>
+      <ul class="ox-caps"><li><a href="#/lab">Open the Lab</a></li><li><a href="#/portfolio">Track your holdings</a></li></ul>`));
   view.appendChild(bento);
-  fetch('data/globe_data.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(g => {
-    const box = $('#opsBars'); if (!box || !g || !g.flight_counts) { if (box) box.innerHTML = '<li class="note">Flight data unavailable.</li>'; return; }
-    const rows = Object.entries(g.flight_counts).map(([t, c]) => [t, c.airborne || 0]).sort((a2, b2) => b2[1] - a2[1]);
-    const max = rows[0][1] || 1;
-    box.innerHTML = rows.map(([t, n]) => `<li><b>${t}</b><i style="width:${Math.max(2, n / max * 100).toFixed(0)}%"></i><span>${n}</span></li>`).join('');
-    const when = (g.flights_time || '').replace('T', ' ').slice(0, 16);
-    $('#opsSub').textContent = `Airborne flights per carrier, snapshot ${when} UTC.`;
-  }).catch(() => {});
 
-  // console: one forecast, three ways
-  const top = STATS[0], nar = buildNarrative(top.t);
-  const how = el('section', { class: 'ox-how', 'aria-labelledby': 'howTitle' });
-  const when = DATA.pipeline && DATA.pipeline.models && DATA.pipeline.models.egarch && DATA.pipeline.models.egarch.at;
-  const fa = DATA.stocks[top.t].forecast_avg || {};
-  const panes = {
-    read: nar.paras.map(p => `<p>${p}</p>`).join(''),
-    data: `<pre><i>// data/sentinel_data.json, stocks.${top.t}.forecast_avg</i>
-{
-  "egarch": <b>${fa.egarch}</b>,
-  "timesfm_alone": <b>${fa.timesfm_alone}</b>,
-  "timesfm_together": <b>${fa.timesfm_together}</b>
-}
-<i>// recent realized (20-day): ${pct(top.recent)}
-// generated ${esc(DATA.generated || '')} UTC${when ? ', EGARCH finished ' + esc(when) : ''}</i></pre>`,
-    model: `<pre><i>// EGARCH(1,1,1): volatility from recent shocks; bad news weighs more</i>
-ln σ²ₜ = ω + β·ln σ²ₜ₋₁ + α·(|zₜ₋₁| − E|z|) + γ·zₜ₋₁
-
-<i>// annualized from daily volatility</i>
-σ_annual = σ_daily × √252
-
-<i>// typical move over the ${DATA.horizon_days || 42}-day horizon</i>
-${top.t}: ${pct(top.avg, 0)} × √(${DATA.horizon_days || 42}/252) = <b>±${pct(horizonMove(top.avg), 0)}</b></pre>`,
-  };
-  how.innerHTML = `<div><h2 id="howTitle">One forecast, three ways to read it.</h2>
-      <p>In plain English, as the raw data file, or as the model behind it. Nothing is a black box: it all comes from one open pipeline.</p>
-      <p><a href="#/lab">All the models</a> · <a href="#/glossary">Glossary</a> · <a href="data/sentinel_data.json">Raw data</a> · <a href="data/forecast_log.csv">Forecast log</a></p></div>
-    <div class="ox-console"><div class="ox-tabs" role="tablist" aria-label="Forecast views">
-        <button role="tab" data-p="read" aria-selected="true" type="button">Plain English</button>
-        <button role="tab" data-p="data" aria-selected="false" tabindex="-1" type="button">Data</button>
-        <button role="tab" data-p="model" aria-selected="false" tabindex="-1" type="button">Model</button>
-        <span class="who">${top.t}</span></div>
-      <div class="ox-body" id="oxBody" role="tabpanel" tabindex="0" aria-label="Forecast view"></div></div>`;
-  view.appendChild(how);
-  $('#oxBody').innerHTML = panes.read;
-  $('.ox-tabs', how).addEventListener('click', (e) => { const b = e.target.closest('button[data-p]'); if (!b) return;
-    $$('button[data-p]', how).forEach(x => { x.setAttribute('aria-selected', x === b ? 'true' : 'false'); x.tabIndex = x === b ? 0 : -1; }); $('#oxBody').innerHTML = panes[b.dataset.p]; });
-  $('.ox-tabs', how).addEventListener('keydown', (e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault();
-    const tabs = $$('button[data-p]', how), i = tabs.indexOf(document.activeElement), n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]; n.click(); n.focus(); });
-
-  // data sources
   const data = el('section', { class: 'section', 'aria-labelledby': 'dataTitle' });
   data.innerHTML = `<h2 id="dataTitle">Where the data comes from</h2>
-    <p class="sub">Market data is refreshed after every trading day. Fuel, news and operations ${compositeLive()
-      ? 'are included.' : 'are collected by the pipeline but <b>not in the daily data yet</b>, so the site hides them.'}</p>
+    <p class="sub">Everything is refreshed after every trading day by one open pipeline. <a href="data/market.json">Raw data</a> · <a href="data/logs/airlines.csv">Forecast log (airlines)</a></p>
     <table class="srctable"><thead><tr><th scope="col">Signal</th><th scope="col">Source</th><th scope="col">How we collect it</th><th scope="col">Status</th></tr></thead><tbody>
       ${[
-        ['Prices &amp; returns', 'yfinance', 'Daily prices for all 8 tickers back to 2018, including the COVID shock.', true],
-        ['Volatility regime', 'HMM', 'A 3-state hidden Markov model over the sector\'s daily returns.', true],
-        ['Fuel pressure', 'WTI crude (CL=F)', 'Crude momentum and range, scaled by each airline\'s own fuel beta.', compositeLive()],
-        ['News sentiment', 'Yahoo / Google News', 'Headlines scored with a finance-tuned VADER lexicon, recency-weighted.', compositeLive()],
-        ['Operations', 'FlightAware', 'Delay and cancellation rates, with regional subsidiaries folded into the parent.', compositeLive()],
+        ['Stock lists', 'SPDR sector ETFs', 'The ten largest holdings of each Select Sector SPDR fund, refreshed every quarter; airlines are a fixed list of ten.', true],
+        ['Prices &amp; returns', 'yfinance', `Daily prices for all ${nStocks} stocks back to 2018, including the COVID shock.`, true],
+        ['Volatility regime', 'HMM', 'A 3-state hidden Markov model on each sector and on the S&amp;P 500.', true],
+        ['News', 'Yahoo Finance / Google News / SEC', 'Headlines and filings about each company, kept only when they report an event (earnings, lawsuits, leadership, deals…).', true],
+        ['Study models', 'scikit-learn / statsmodels / PyTorch', 'Six textbook models retrained weekly and backtested walk-forward.', !!(LAB || true)],
+        ['Flights &amp; airports', 'OpenSky / FAA / NOAA', 'Daily airline operations snapshot for the Globe.', true],
       ].map(([a, b, c, live]) => `<tr><td data-label="Signal"><b>${a}</b></td><td class="src" data-label="Source">${b}</td><td data-label="Method">${c}</td>
         <td data-label="Status">${live ? '<span class="tag live">Live</span>' : '<span class="tag soon">Not live yet</span>'}</td></tr>`).join('')}
     </tbody></table>`;
   view.appendChild(data);
 
-  drawRegimeChart('cOvRegime');
-  drawRidge();
+  drawRegimeChart('cOvRegime', { src: MARKET.market_regime });
+  const code2id = Object.fromEntries(secs.map(x => [sectorCode(x), x.id]));
+  drawRidge({
+    href: (code) => '#/stocks/' + code2id[code],
+    rows: top6.map(x => {
+      const past = x.realized.values.slice(-252), pd = x.realized.dates.slice(-252);
+      const fut = x.forecast_path || [];
+      return { st: { t: sectorCode(x), short: x.short, avg: x.avg }, dates: pd.concat(bdays(pd[pd.length - 1], fut.length)), vals: past.concat(fut), split: past.length - 1 };
+    }),
+  });
 }
 
 /* Signature figure. Eight carriers on one timeline: 12 months of realized volatility, then the
@@ -419,10 +455,11 @@ ${top.t}: ${pct(top.avg, 0)} × √(${DATA.horizon_days || 42}/252) = <b>±${pct
    and colour follow volatility, or ridge lines. Hover, click and the time axis are shared. */
 let RIDGE_VIEW = 'field';
 try { RIDGE_VIEW = localStorage.getItem('sentinel-fig') || 'field'; } catch (e) {}
-function drawRidge() {
+function drawRidge(opts = {}) {
   const cv = $('#cRidge'); if (!cv) return;
-  const fd = DATA.forecast_dates || [], N = 252;
-  const rows = STATS.map(st => {
+  const href = opts.href || ((t) => stockHref(t));
+  const fd = opts.rows ? [] : (DATA.forecast_dates || []), N = 252;
+  const rows = opts.rows || STATS.map(st => {
     const S = DATA.stocks[st.t], rv = S.realized_vol, ps = [S.egarch_path, S.timesfm_alone_path, S.timesfm_together_path].filter(Boolean);
     const fut = fd.map((_, i) => { const v = ps.map(p => p[i]).filter(isNum); return v.length ? v.reduce((a2, b2) => a2 + b2, 0) / v.length : null; });
     const past = rv.values.slice(-N);
@@ -529,7 +566,7 @@ function drawRidge() {
   const leave = () => { hover = null; tip.hide(); paint(); };
   const describe = (ri, i) => {
     const r = rows[ri], fc = i > r.split, v = r.vals[i];
-    return { r, fc, v, html: `<span class="t-h">${esc(r.st.short)} (${r.st.t})</span>${tipRows([[longDate(r.dates[i]), fc ? 'Forecast' : 'Realized'], ['Volatility', pct(v)], ...(fc ? [] : [['Regime', regimeByDate()[r.dates[i]] || '—']]), ['Typical 2-month move', '±' + pct(horizonMove(v), 0)]])}<span class="t-n">${TOUCH() ? `<a href="#/stocks/${r.st.t}">Open ${r.st.t}</a> from the forecast list below` : `Click or press Enter to open ${r.st.t}`}</span>` };
+    return { r, fc, v, html: `<span class="t-h">${esc(r.st.short)} (${r.st.t})</span>${tipRows([[longDate(r.dates[i]), fc ? 'Forecast' : 'Realized'], ['Volatility', pct(v)], ...(fc || opts.rows ? [] : [['Regime', regimeByDate()[r.dates[i]] || '—']]), ['Typical 2-month move', '±' + pct(horizonMove(v), 0)]])}<span class="t-n">${TOUCH() ? `<a href="${href(r.st.t)}">Open ${esc(r.st.short)}</a>` : `Click or press Enter to open ${esc(r.st.short)}`}</span>` };
   };
   const point = (e) => {
     if (!g) return;
@@ -545,7 +582,7 @@ function drawRidge() {
   cv.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; if (e.pointerType !== 'mouse') point(e); });
   cv.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') point(e); });
   cv.addEventListener('mouseleave', leave);
-  cv.addEventListener('click', () => { if (hover && lastPointer === 'mouse') location.hash = '#/stocks/' + rows[hover.ri].st.t; });
+  cv.addEventListener('click', () => { if (hover && lastPointer === 'mouse') location.hash = href(rows[hover.ri].st.t); });
   const keyShow = () => {
     paint();
     const d = describe(hover.ri, hover.i), b = cv.getBoundingClientRect();
@@ -561,7 +598,7 @@ function drawRidge() {
     else if (e.key === 'ArrowRight') hover.i = Math.min(n - 1, hover.i + step);
     else if (e.key === 'ArrowUp') hover.ri = Math.max(0, hover.ri - 1);
     else if (e.key === 'ArrowDown') hover.ri = Math.min(rows.length - 1, hover.ri + 1);
-    else if (e.key === 'Enter') { location.hash = '#/stocks/' + rows[hover.ri].st.t; return; }
+    else if (e.key === 'Enter') { location.hash = href(rows[hover.ri].st.t); return; }
     else return;
     e.preventDefault(); keyShow();
   });
@@ -608,22 +645,30 @@ function trendSvg(t) {
 
 function renderStocks(view, arg) {
   if (arg && DATA.stocks[arg]) return renderStockDetail(view, arg);
-  if (arg) view.appendChild(el('p', { class: 'notlive', role: 'status', style: 'margin-bottom:1.2rem' }, `No carrier called “${esc(arg)}”. Sentinel covers the eight below.`));
-
+  if (arg) view.appendChild(el('p', { class: 'notlive', role: 'status', style: 'margin-bottom:1.2rem' }, `No stock called “${esc(arg)}” in ${esc(sectorName())}. Sentinel covers the ${numWord(STATS.length)} below.`));
+  const meta = sectorMeta(SECTOR) || {};
+  view.appendChild(el('p', { class: 'crumb' }, `<a href="#/stocks">${ICON_BACK} All sectors</a>`));
+  view.appendChild(sectorSwitch(SECTOR));
   view.appendChild(el('header', { class: 'pagehead' }, `
-    <h1>Eight carriers, <span>one scale.</span></h1>
-    <p>Every airline's two-month volatility forecast side by side. Sort any column; open a carrier for its full
-    risk read and charts.</p>`));
+    <h1>${esc(meta.short || sectorName())}, <span>${numWord(STATS.length)} stocks, one scale.</span></h1>
+    <p>${meta.etf ? `The ten largest holdings of the ${esc(meta.etf)} Select Sector SPDR fund` : 'The ten largest U.S.-listed passenger airlines'}, each with a two-month volatility forecast. Sort any column; open a stock for its full risk read, track record and news.
+    ${(DATA.not_modelled || []).length ? `<br><small>Not modelled yet (less than a year of prices): ${DATA.not_modelled.map(esc).join(', ')}.</small>` : ''}</p>`));
+  if (meta.avg != null) view.appendChild(el('div', { class: 'sx-cells sec-cells' }, `
+    <div><p class="l">Sector forecast</p><p class="v">${pct(meta.avg, 1)} <small>equal-weight</small></p></div>
+    <div><p class="l">Recent (20-day)</p><p class="v">${pct(meta.recent, 1)} <small>${signed(meta.change, 1)} pts</small></p></div>
+    <div><p class="l">Sector regime</p><p class="v">${esc(meta.regime_now || '—')} <small>${meta.regime && meta.regime_now ? pct(meta.regime[meta.regime_now] * 100, 0) : ''}</small></p></div>
+    <div><p class="l">News tone</p><p class="v">${meta.news && isNum(meta.news.tone) ? signed(meta.news.tone, 2) : '—'} <small>pressure ${meta.news && isNum(meta.news.pressure) ? fmt(meta.news.pressure, 2) : '—'}</small></p></div>
+    <div><p class="l">Portfolio view</p><p class="v"><a href="#/portfolio/${SECTOR}">How they move together</a></p></div>`));
 
   const live = compositeLive();
   const cols = [
-    { k: 't', label: 'Carrier', num: false },
+    { k: 't', label: 'Stock', num: false },
     { k: 'avg', label: 'Forecast', sub: 'annualized', title: 'Average of the three model forecasts' },
     { k: 'trend', label: '6 months, then forecast', nosort: true, cls: 'tr', title: 'Realized volatility, then the average forecast, on one shared scale' },
     { k: 'range', label: 'Model range', sortKey: 'spread', sub: 'low to high', title: 'Lowest to highest of the three forecasts' },
     { k: 'recent', label: 'Recent', sub: '20-day', title: '20-day realized volatility' },
     { k: 'change', label: 'Change', sub: 'forecast vs recent', title: 'Forecast minus recent' },
-    { k: 'share', label: 'Sector share', sub: 'of its risk', title: 'Share of risk explained by the shared airline factor (PCA)' },
+    { k: 'share', label: 'Sector share', sub: 'of its risk', title: 'Share of risk explained by the shared sector factor (PCA)' },
     { k: 'chg1y', label: '1-yr price' },
   ];
   if (live) cols.push({ k: 'flow', label: 'Alt-data flow', num: false });
@@ -631,7 +676,7 @@ function renderStocks(view, arg) {
   const state = { key: 'avg', dir: -1 };
   const wrap = el('div', { class: 'tablewrap' });
   const tbl = el('table', { class: 'cmp' });
-  tbl.innerHTML = `<caption class="sr-only" style="position:absolute;left:-9999px">Volatility forecasts for the eight airlines, sortable</caption>`;
+  tbl.innerHTML = `<caption class="sr-only" style="position:absolute;left:-9999px">Volatility forecasts for ${esc(sectorName())}, sortable</caption>`;
   const thead = el('thead');
   const tbody = el('tbody');
   tbl.appendChild(thead); tbl.appendChild(tbody); wrap.appendChild(tbl);
@@ -654,7 +699,7 @@ function renderStocks(view, arg) {
       return ((x ?? -Infinity) - (y ?? -Infinity)) * state.dir;
     });
     tbody.innerHTML = sorted.map(s => `<tr data-t="${s.t}">
-      <td class="co"><a href="#/stocks/${s.t}">${s.t}</a><span>${esc(s.short)}</span></td>
+      <td class="co"><a href="${stockHref(s.t)}">${s.t}</a><span>${esc(s.short)}</span></td>
       <td class="lead-num">${pct(s.avg)}</td>
       <td class="tr">${trendSvg(s.t)}</td>
       <td class="mini">${ladderTrack(s, false)}<span class="delta">${pct(s.lo, 0)}–${pct(s.hi, 0)}</span></td>
@@ -671,7 +716,7 @@ function renderStocks(view, arg) {
     drawHead(); drawBody();
     const nb = thead.querySelector(`button[data-k="${k}"]`); if (nb) nb.focus();
   });
-  tbody.addEventListener('click', (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-t]'); if (tr) location.hash = '#/stocks/' + tr.dataset.t; });
+  tbody.addEventListener('click', (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-t]'); if (tr) location.hash = stockHref(tr.dataset.t); });
   bindTip(tbody, 'tr[data-t] td.mini, tr[data-t] td.tr', (n) => ladderTip(statOf(n.parentElement.dataset.t)));
   drawHead(); drawBody();
 
@@ -696,14 +741,14 @@ function renderStockDetail(view, sym) {
   const prev = order[(i - 1 + order.length) % order.length], next = order[(i + 1) % order.length];
   const onKey = (e) => {
     if ((e.target.closest && e.target.closest('input, select, textarea, button, a, summary, [role=tab], [tabindex="0"], .tablewrap')) || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === 'ArrowLeft') location.hash = '#/stocks/' + prev;
-    if (e.key === 'ArrowRight') location.hash = '#/stocks/' + next;
+    if (e.key === 'ArrowLeft') location.hash = stockHref(prev);
+    if (e.key === 'ArrowRight') location.hash = stockHref(next);
   };
   document.addEventListener('keydown', onKey);
   routeCleanup.push(() => document.removeEventListener('keydown', onKey));
 
   view.appendChild(el('header', { class: 'sx-head' }, `
-    <div><p class="tk">${sym} · <a href="#disclaimer" data-nfa>not financial advice</a></p><h1>${esc(name)}</h1></div>
+    <div><p class="tk"><a href="#/stocks/${SECTOR}">${esc(sectorName())}</a> · ${sym} · <a href="#disclaimer" data-nfa>not financial advice</a></p><h1>${esc(name)}</h1></div>
     <div class="sx-px"><div class="big">${money(price)}</div>
       <p>${isNum(st.chg1y) ? `${signed(st.chg1y)}% over 12 months` : ''}</p></div>`));
 
@@ -729,11 +774,11 @@ function renderStockDetail(view, sym) {
   const grid = el('div', { class: 'sx-grid' });
   const mainCol = el('div', { class: 'sx-main' });
   mainCol.appendChild(el('h2', { class: 'sr' }, 'Charts and evidence'));
-  const rail = el('aside', { class: 'sx-rail', 'aria-label': 'Reading and other carriers' });
+  const rail = el('aside', { class: 'sx-rail', 'aria-label': 'Reading and other stocks in the sector' });
   rail.innerHTML = `<div class="pane"><h2>${esc(nar.title)}</h2>${nar.paras.map(p => `<p>${p}</p>`).join('')}
       <p class="asof">Written automatically from model output · not financial advice</p></div>
-    <div class="pane"><h3 style="margin:0">The eight</h3><ul class="sx-pick">${STATS.map(x => `<li><a href="#/stocks/${x.t}"${x.t === sym ? ' aria-current="page"' : ''}><b>${x.t}</b>${ladderTrack(x, false)}<span class="v">${pct(x.avg, 0)}</span></a></li>`).join('')}</ul>
-      <p class="asof" style="margin-top:.6rem">Use ← → to step through carriers</p></div>`;
+    <div class="pane"><h3 style="margin:0"><a href="#/stocks/${SECTOR}">${esc(sectorName())}</a></h3><ul class="sx-pick">${STATS.map(x => `<li><a href="${stockHref(x.t)}"${x.t === sym ? ' aria-current="page"' : ''}><b>${x.t}</b>${ladderTrack(x, false)}<span class="v">${pct(x.avg, 0)}</span></a></li>`).join('')}</ul>
+      <p class="asof" style="margin-top:.6rem">Use ← → to step through the sector</p></div>`;
   grid.appendChild(mainCol); grid.appendChild(rail);
   view.appendChild(grid);
 
@@ -775,7 +820,7 @@ function renderStockDetail(view, sym) {
       <span><i class="sw pt" style="border-color:var(--ink)"></i> Large one-day move</span>
       ${REGIMES.map(k => `<span><i class="sw box" style="background:${regimeColor(k)};opacity:.3"></i> ${k}</span>`).join('')}
     </div>
-    <p class="note" style="margin:.7rem 0 0">Sentinel doesn't link news stories to these moves yet; the dates are a starting point for your own reading.</p>`;
+    <p class="note" style="margin:.7rem 0 0">Recent news for ${sym} is listed below; the dates of large moves are a starting point for your own reading.</p>`;
   mainCol.appendChild(pc);
 
   // alternative data: live only
@@ -790,11 +835,10 @@ function renderStockDetail(view, sym) {
         <div><div class="k">Operations</div><div class="v">${zWord(c.operations_z, 'cleaner than peers', 'more disrupted')}</div><div class="d">Delay rank ${fmtInt(c.delay_rank)} of 8</div></div>
       </div>`;
     mainCol.appendChild(alt);
-  } else {
-    mainCol.appendChild(el('section', { class: 'notlive chartcard' }, `<h3>Fuel, news and operations <span class="tag soon">Not live yet</span></h3>
-      <p>These signals are collected by the pipeline but aren't in the daily data yet, so Sentinel hides them rather than
-      show old example values. They'll appear here once they're included.</p>`));
   }
+  const newsBox = el('section', { class: 'card chartcard news', id: 'news', 'aria-labelledby': 'newsTitle' }, `<div class="cc-head"><div><h3 id="newsTitle">Recent news</h3><p>Loading…</p></div></div>`);
+  mainCol.appendChild(newsBox);
+  loadNews(SECTOR).then(n => { if (newsBox.isConnected) drawNews(newsBox, sym, (n.tickers || {})[sym], n.generated); });
 
   // valuation facts (collapsed: context, not the product's answer)
   const peg = info.pegRatio ?? info.trailingPegRatio;
@@ -811,7 +855,7 @@ function renderStockDetail(view, sym) {
       ['52-week low', money(info.fiftyTwoWeekLow)],
       ['Average volume', fmtInt(info.averageVolume)],
     ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
-    <p class="factnote note">From Yahoo Finance at the latest daily run. PEG uses analysts' growth estimates, which swing widely for airlines; read it with care.</p>`;
+    <p class="factnote note">From Yahoo Finance at the latest daily run. PEG uses analysts' growth estimates, which can swing widely; read it with care.</p>`;
   mainCol.appendChild(facts);
 
   drawStockCharts(sym, moves);
@@ -992,8 +1036,8 @@ function buildNarrative(sym) {
   ];
   let p2 = '';
   if (vsMed) p2 += `That leaves ${esc(st.short)} ${vsMed} the sector median of ${pct(SECTOR_MED)}.`;
-  if (isNum(st.share)) p2 += ` About ${pct(st.share, 0)} of its recent risk comes from the airline sector moving together; the rest is specific to the company.`;
-  if (reg) p2 += ` The market-wide regime model reads <b>${esc(reg.name)}</b> (${pct(reg.p * 100, 0)} probability), the backdrop for every airline.`;
+  if (isNum(st.share)) p2 += ` About ${pct(st.share, 0)} of its recent risk comes from the ${esc(sectorName().toLowerCase())} sector moving together; the rest is specific to the company.`;
+  if (reg) p2 += ` The sector's regime model reads <b>${esc(reg.name)}</b> (${pct(reg.p * 100, 0)} probability), the backdrop for every stock in it.`;
   if (p2) paras.push(p2.trim());
   const c = composite(sym);
   if (c) {
@@ -1338,12 +1382,12 @@ function volReadoutDefault(st) {
 }
 
 /* Stacked regime probabilities for the past year with onset markers. */
-function drawRegimeChart(id, { compact = false } = {}) {
-  const r = DATA.regimes; const cv = $('#' + id);
-  if (!r || !cv) return;
+function drawRegimeChart(id, { compact = false, src = null } = {}) {
+  const r = src || DATA.regimes; const cv = $('#' + id);
+  if (!r || !cv || !r.dates) return;
   chartTheme();
   const labels = r.dates;
-  const map = regimeByDate();
+  const map = src ? Object.fromEntries(r.dates.map((d, i) => [d, REGIMES.reduce((a, k) => (r[k][i] ?? -1) > (r[a][i] ?? -1) ? k : a, REGIMES[0])])) : regimeByDate();
   const onsets = [];
   let runStart = 0;
   for (let i = 1; i <= labels.length; i++) {
@@ -1385,14 +1429,20 @@ function renderPortfolio(view) {
   const reg = currentRegime();
 
   view.appendChild(el('header', { class: 'pagehead' }, `
-    <h1>How the eight <span>move together.</span></h1>
-    <p>The market regime, how much of each airline's risk is shared with the sector, and what that means for a
-    portfolio holding all eight.</p>`));
+    <h1>How ${esc(sectorName())} stocks <span>move together.</span></h1>
+    <p>The sector's regime, how much of each stock's risk is shared with the sector, and what that means for a
+    portfolio holding all ${numWord(tickers.length)}. Pick another sector below, or track your own holdings across all of them.</p>`));
+  view.appendChild(sectorSwitch(SECTOR, (id) => '#/portfolio/' + id));
+  const own = el('section', { class: 'section', id: 'holdings', 'aria-labelledby': 'meTitle' });
+  own.innerHTML = `<h2 id="meTitle">Your holdings <span class="tag live" style="vertical-align:middle">Live</span></h2>
+    <p class="sub">Enter any of the ${Object.keys(MARKET.stocks).length} stocks Sentinel covers, as a number of shares or a dollar amount. They're saved in this browser only: no account, nothing sent anywhere.</p>`;
+  view.appendChild(own);
+  loadLab().then(() => { if (own.isConnected) renderBasket(own, { key: 'sentinel-holdings', models: false }); });
 
   if (reg) {
     const sec = el('section', { class: 'card', 'aria-labelledby': 'regTitle' });
     sec.innerHTML = `<div class="cc-head" style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:.6rem">
-      <div><h2 id="regTitle" class="asT">Market ${termLink('regime', 'Regime')}, past 12 months</h2>
+      <div><h2 id="regTitle" class="asT">${esc(sectorName())} ${termLink('regime', 'Regime')}, past 12 months</h2>
       <p class="sub" style="margin:0">Stacked daily probability of each state from the ${termLink('HMM')}. Lines mark when the most likely state changed.</p></div></div>
       <div class="chips">${REGIMES.map(k => `<span class="chip"><i class="dot" style="background:${regimeColor(k)}"></i>${k} <b>${pct((reg.all[k] || 0) * 100, 0)}</b> today</span>`).join('')}</div>
       <div class="canvas-box" style="height:220px" role="img" aria-label="${esc(regimeSummary())}"><canvas id="cRegime"></canvas></div>`;
@@ -1401,8 +1451,8 @@ function renderPortfolio(view) {
 
   // model portfolio
   const sec2 = el('section', { class: 'section', 'aria-labelledby': 'pfTitle' });
-  sec2.innerHTML = `<h2 id="pfTitle">A portfolio of all eight</h2>
-    <p class="sub">Estimated volatility of a portfolio holding every carrier, using each stock's forecast and the
+  sec2.innerHTML = `<h2 id="pfTitle">A portfolio of all ${numWord(tickers.length)}</h2>
+    <p class="sub">Estimated volatility of a portfolio holding every stock in the sector, using each stock's forecast and the
     last ${pf.returns_dates ? pf.returns_dates.length : 120} days of correlations.</p>`;
   const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Weighting' });
   seg.innerHTML = `<button type="button" data-w="equal" aria-pressed="true">Equal weights</button><button type="button" data-w="inv" aria-pressed="false">Weighted by inverse volatility</button>`;
@@ -1410,37 +1460,25 @@ function renderPortfolio(view) {
   const grid = el('div', { class: 'twocol', style: 'margin-top:1rem' });
   const wcard = el('div', { class: 'card' });
   wcard.innerHTML = `<div class="pfstat" id="pfStat"></div><div id="wtable"></div>
-    <p class="note" style="margin:.8rem 0 0">“Sector share” is the part of each stock's risk explained by the shared airline factor (${termLink('PCA')}). An estimate for study, not a recommendation.</p>`;
+    <p class="note" style="margin:.8rem 0 0">“Sector share” is the part of each stock's risk explained by the shared sector factor (${termLink('PCA')}). An estimate for study, not a recommendation.</p>`;
   const pcard = el('div', { class: 'card' });
   const pc1 = (pf.pca_explained && pf.pca_explained[0]) || 0;
   pcard.innerHTML = `<h3>How concentrated the risk is</h3>
-    <p class="sub">Share of all eight stocks' movement explained by each ${termLink('principal component', 'PCA')}.</p>
+    <p class="sub">Share of all ${numWord(tickers.length)} stocks' movement explained by each ${termLink('principal component', 'PCA')}.</p>
     <div class="canvas-box" style="height:230px" role="img" aria-label="PC1 explains ${pct(pc1 * 100, 0)} of variance"><canvas id="cPca"></canvas></div>
-    <p class="note" style="margin:.7rem 0 0">The first component, the shared “airline factor”, explains <b>${pct(pc1 * 100, 0)}</b>. The carriers largely move as one, so combining them removes only part of the risk.</p>`;
+    <p class="note" style="margin:.7rem 0 0">The first component, the shared sector factor, explains <b>${pct(pc1 * 100, 0)}</b>. ${pc1 > .5 ? 'These stocks largely move as one, so combining them removes only part of the risk.' : 'Much of each stock\'s risk is its own, so combining them removes a good part of it.'}</p>`;
   grid.appendChild(wcard); grid.appendChild(pcard);
   sec2.appendChild(grid);
   view.appendChild(sec2);
 
   // correlation heatmap
   const sec3 = el('section', { class: 'section', 'aria-labelledby': 'hmTitle' });
-  sec3.innerHTML = `<h2 id="hmTitle">Which carriers move together</h2>
+  sec3.innerHTML = `<h2 id="hmTitle">Which stocks move together</h2>
     <p class="sub">${termLink('Correlation', 'Correlation')} of daily returns over the last ${pf.returns_dates ? pf.returns_dates.length : 120} days. Stronger colour means they move more closely together. Hover a cell for the pair.</p>`;
   const hcard = el('div', { class: 'card' });
   hcard.innerHTML = `<div class="heatwrap" id="heatmap"></div><div class="heat-legend" id="heatLegend"></div>`;
   sec3.appendChild(hcard);
   view.appendChild(sec3);
-
-  // manual entry (not built yet)
-  const sec4 = el('section', { class: 'section', 'aria-labelledby': 'meTitle' });
-  sec4.innerHTML = `<h2 id="meTitle">Your own holdings <span class="tag soon" style="vertical-align:middle">Not built yet</span></h2>
-    <p class="sub">Analysis of custom portfolios is in development. The form below shows what it will ask for; nothing you type is saved or analysed.</p>`;
-  const form = el('div', { class: 'entryform notlive' });
-  form.innerHTML = `
-    <div><label for="peTicker">Ticker</label><select id="peTicker" disabled>${tickers.map(t => `<option value="${t}">${t}</option>`).join('')}</select></div>
-    <div><label for="peAmt">Shares or dollar amount</label><input id="peAmt" type="number" placeholder="e.g. 100" disabled /></div>
-    <div><button class="btn" type="button" disabled>Add holding</button></div>`;
-  sec4.appendChild(form);
-  view.appendChild(sec4);
 
   // weights + portfolio volatility
   const vol = Object.fromEntries(STATS.map(s => [s.t, s.avg]));
@@ -1552,52 +1590,322 @@ function hexRgb(h) { h = h.replace('#', ''); if (h.length === 3) h = h.split('')
 function mix(a, b, f) { const c = a.map((x, k) => Math.round(x + (b[k] - x) * f)); return `rgb(${c[0]},${c[1]},${c[2]})`; }
 
 /* ============================================================
-   LAB
+   SECTORS — the twelve side by side
+   ============================================================ */
+function sectorSwitch(current, hrefOf = (id) => '#/stocks/' + id) {
+  return el('nav', { class: 'secswitch', 'aria-label': 'Sectors' }, ALL_SECTORS().map(x =>
+    `<a href="${hrefOf(x.id)}"${x.id === current ? ' aria-current="page"' : ''}>${esc(x.short)}</a>`).join(''));
+}
+function sectorTrendSvg(x, range) {
+  const N = 126, W = 240, H = 44;
+  const past = x.realized.values.slice(-N), fut = x.forecast_path || [];
+  const [lo, hi] = range, n = past.length + fut.length - 1;
+  const X = (i) => (i / n * W).toFixed(1), Y = (v) => (H - 2 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * (H - 4)).toFixed(1);
+  const line = (a, off) => a.map((v, i) => isNum(v) ? `${X(i + off)},${Y(v)}` : '').filter(Boolean).join(' ');
+  const last = past.length - 1;
+  return `<svg class="trend" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <polygon points="0,${H} ${line(past, 0)} ${X(last)},${H}" fill="var(--s-band)"/>
+    <line x1="${X(last)}" x2="${X(last)}" y1="0" y2="${H}" stroke="var(--line-strong)" vector-effect="non-scaling-stroke"/>
+    <polyline points="${line(past, 0)}" fill="none" stroke="var(--s-eg)" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+    <polyline points="${X(last)},${Y(past[last])} ${line(fut, past.length)}" fill="none" stroke="var(--s-eg)" stroke-width="1.4" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function renderSectors(view, arg) {
+  if (arg) view.appendChild(el('p', { class: 'notlive', role: 'status', style: 'margin-bottom:1.2rem' }, `Sentinel doesn't cover “${esc(arg)}”. Pick a sector below, or search the Lab for any of the ${Object.keys(MARKET.stocks).length} stocks.`));
+  const secs = ALL_SECTORS();
+  view.appendChild(el('header', { class: 'pagehead' }, `
+    <h1>${NUM_WORDS[secs.length].replace(/^./, c => c.toUpperCase())} sectors, <span>one scale.</span></h1>
+    <p>Each sector's two-month volatility forecast, from the equal-weight average of its ten largest stocks, with the
+    same models as every stock: EGARCH and TimesFM. Sort any column; open a sector for its stocks.</p>`));
+  const all = secs.flatMap(x => x.realized.values.slice(-126).concat(x.forecast_path || [])).filter(isNum);
+  const range = [Math.min(...all), Math.max(...all)];
+  const keep = [SCALE, SECTOR_MED];
+  const vals = secs.flatMap(x => [x.lo, x.hi, x.recent]).filter(isNum);
+  const scale = { lo: Math.floor(Math.min(...vals) / 10) * 10, hi: Math.ceil(Math.max(...vals) / 10) * 10 };
+  const rows = secs.map(x => ({ ...x, name2: x.name, tone: x.news ? x.news.tone : null, pressure: x.news ? x.news.pressure : null, hit: x.track_day ? x.track_day.hit : null }));
+  const cols = [
+    { k: 'name2', label: 'Sector' },
+    { k: 'avg', label: 'Forecast', sub: 'annualized', title: 'Average of the model forecasts for the sector series' },
+    { k: 'trend', label: '6 months, then forecast', nosort: true, cls: 'tr' },
+    { k: 'range', label: 'Model range', nosort: true, sub: 'low to high' },
+    { k: 'recent', label: 'Recent', sub: '20-day' },
+    { k: 'change', label: 'Change', sub: 'forecast vs recent' },
+    { k: 'regime_now', label: 'Regime', sub: 'sector HMM' },
+    { k: 'tone', label: 'News tone', sub: '−1 to +1' },
+    { k: 'pressure', label: 'News pressure', sub: '0 to 1' },
+    { k: 'hit', label: 'Next-day check', sub: 'EGARCH, target 95%' },
+    { k: 'top', label: 'Most volatile', nosort: true },
+  ];
+  const state = { key: 'avg', dir: -1 };
+  const wrap = el('div', { class: 'tablewrap' }), tbl = el('table', { class: 'cmp' });
+  const thead = el('thead'), tbody = el('tbody');
+  tbl.innerHTML = '<caption class="sr-only" style="position:absolute;left:-9999px">Volatility forecasts by sector, sortable</caption>';
+  tbl.appendChild(thead); tbl.appendChild(tbody); wrap.appendChild(tbl); view.appendChild(wrap);
+  const drawHead = () => { thead.innerHTML = '<tr>' + cols.map(c => c.nosort ? `<th scope="col" class="${c.cls || ''}">${c.label}${c.sub ? `<small>${c.sub}</small>` : ''}</th>` :
+    `<th scope="col"${state.key === c.k ? ` aria-sort="${state.dir < 0 ? 'descending' : 'ascending'}"` : ''}><button type="button" data-k="${c.k}">${c.label}<span class="arrow" aria-hidden="true">${state.key === c.k ? `<svg viewBox="0 0 10 10"${state.dir < 0 ? '' : ' class="up"'}><path d="M2 3.5l3 3 3-3"/></svg>` : ''}</span></button>${c.sub ? `<small>${c.sub}</small>` : ''}</th>`).join('') + '</tr>'; };
+  const drawBody = () => {
+    [SCALE, SECTOR_MED] = [scale, null];
+    const sorted = rows.slice().sort((a, b) => { const x = a[state.key], y = b[state.key];
+      if (typeof x === 'string' || typeof y === 'string') return String(x || '').localeCompare(String(y || '')) * state.dir;
+      return ((x ?? -Infinity) - (y ?? -Infinity)) * state.dir; });
+    tbody.innerHTML = sorted.map(x => `<tr data-id="${x.id}">
+      <td class="co"><a href="#/stocks/${x.id}">${esc(x.short)}</a><span>${x.etf ? esc(x.etf) : 'Fixed list'}</span></td>
+      <td class="lead-num">${pct(x.avg)}</td>
+      <td class="tr">${sectorTrendSvg(x, range)}</td>
+      <td class="mini">${ladderTrack(x, false)}<span class="delta">${pct(x.lo, 0)}–${pct(x.hi, 0)}</span></td>
+      <td>${pct(x.recent)}</td>
+      <td>${signed(x.change)}<span class="delta"> pts</span></td>
+      <td>${x.regime_now ? `<i class="dot" style="background:${regimeColor(x.regime_now)}"></i> ${esc(x.regime_now)}` : '—'}</td>
+      <td>${isNum(x.tone) ? signed(x.tone, 2) : '—'}</td>
+      <td>${isNum(x.pressure) ? fmt(x.pressure, 2) : '—'}</td>
+      <td>${isNum(x.hit) ? pct(x.hit * 100, 0) : '—'}</td>
+      <td>${x.top ? `<a href="${stockHref(x.top, x.id)}">${x.top}</a>` : '—'}</td></tr>`).join('');
+    [SCALE, SECTOR_MED] = keep;
+  };
+  thead.addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (!b) return; const k = b.dataset.k;
+    if (state.key === k) state.dir *= -1; else { state.key = k; state.dir = (k === 'name2' || k === 'regime_now') ? 1 : -1; }
+    drawHead(); drawBody(); const nb = thead.querySelector(`button[data-k="${k}"]`); if (nb) nb.focus(); });
+  tbody.addEventListener('click', (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-id]'); if (tr) location.hash = '#/stocks/' + tr.dataset.id; });
+  drawHead(); drawBody();
+  view.appendChild(el('p', { class: 'note', style: 'margin-top:1rem' },
+    `Forecasts are ${termLink('annualized volatility', 'Annualized volatility')} averaged over the next ~2 months. A sector's series is the equal-weight daily return of its stocks, so it is calmer than most of them: much of each stock's own risk cancels out. The regime is the sector's own ${termLink('HMM')}. ${termLink('News tone', 'News tone')} and ${termLink('pressure', 'News pressure')} average the sector's stocks over the last 30 days.`));
+
+  // every stock, searchable
+  const list = el('section', { class: 'section', 'aria-labelledby': 'allTitle' });
+  list.innerHTML = `<h2 id="allTitle">All ${Object.keys(MARKET.stocks).length} stocks</h2><p class="sub">Grouped by sector, highest forecast first.</p>
+    <div class="secgrid">${secs.map(x => `<div class="pane"><h3><a href="#/stocks/${x.id}">${esc(x.short)}</a> <small>${pct(x.avg, 0)}</small></h3><ul class="sx-pick">${
+      x.tickers.map(t => MARKET.stocks[t]).filter(Boolean).sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1)).map(m => `<li><a href="${stockHref(m.t, x.id)}"><b>${m.t}</b><span class="nm">${esc(cleanName(m.name))}</span><span class="v">${pct(m.avg, 0)}</span></a></li>`).join('')}</ul></div>`).join('')}</div>`;
+  view.appendChild(list);
+}
+
+/* ============================================================
+   NEWS — real headlines and filings, never generated
+   ============================================================ */
+const NEWS_CAT = { bankruptcy: 'Bankruptcy', legal: 'Legal', earnings: 'Earnings', guidance: 'Guidance', leadership: 'Leadership', deal: 'Deal', regulatory: 'Regulatory', operations: 'Operations', capital: 'Capital', analyst: 'Analyst' };
+const newsAgo = (iso) => { const d = (Date.now() - Date.parse(iso)) / 864e5; return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 30 ? `${Math.floor(d)} days ago` : longDate(iso.slice(0, 10)); };
+const toneWord = (t) => !isNum(t) ? 'No articles' : t > .25 ? 'Mostly positive' : t > .05 ? 'Leaning positive' : t < -.25 ? 'Mostly negative' : t < -.05 ? 'Leaning negative' : 'Mixed';
+function drawNews(box, sym, N, generated) {
+  const items = (N && N.items) || [], sig = (N && N.signal) || {};
+  const hist = ((N && N.history) || []).slice(-60);
+  box.innerHTML = `<div class="cc-head"><div><h3 id="newsTitle">Recent news</h3>
+      <p>Headlines and SEC filings about ${sym} from the last 90 days that report an event: results, lawsuits, leadership changes, deals and the like. Each links to the original; nothing here is written or summarised by Sentinel.</p></div><span class="tag live">Live</span></div>
+    <div class="sx-cells news-sig">
+      <div><p class="l">${termLink('News tone', 'News tone')}</p><p class="v">${isNum(sig.tone) ? signed(sig.tone, 2) : '—'} <small>${toneWord(sig.tone)}</small></p></div>
+      <div><p class="l">${termLink('News pressure', 'News pressure')}</p><p class="v">${isNum(sig.pressure) ? fmt(sig.pressure, 2) : '—'} <small>${!isNum(sig.pressure) ? '' : sig.pressure > .6 ? 'Very busy' : sig.pressure > .3 ? 'Busy' : sig.pressure > .1 ? 'Some news' : 'Quiet'}</small></p></div>
+      <div><p class="l">Items, last 30 days</p><p class="v">${fmtInt(sig.n || 0)} <small>${Object.entries(sig.categories || {}).map(([k, v]) => `${NEWS_CAT[k] || k} ${v}`).join(' · ')}</small></p></div>
+    </div>
+    ${hist.length > 3 ? `<div class="canvas-box short" role="img" aria-label="News tone and pressure, daily"><canvas id="cNews"></canvas></div>` : ''}
+    ${items.length ? `<ul class="newslist">${items.slice(0, 12).map(it => `<li><a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">
+        ${it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span class="noimg" aria-hidden="true">${it.kind === 'filing' ? '8-K' : esc((it.source || '?').slice(0, 2))}</span>`}
+        <span class="hl">${esc(it.title)}</span>
+        <span class="meta"><span class="cat c-${esc(it.category)}">${NEWS_CAT[it.category] || esc(it.category)}</span>${esc(it.source || '')} · ${esc(newsAgo(it.published))}${it.kind === 'article' && isNum(it.tone) ? ` · tone ${signed(it.tone, 2)}` : ''}</span></a></li>`).join('')}</ul>`
+      : `<p class="note">No important news found for ${sym} in the last 90 days. Quiet is information too.</p>`}
+    <p class="note" style="margin:.7rem 0 0">Tone is scored from the headline's words (VADER with a finance word list), from −1 to +1; pressure counts important items, weighted toward recent ones. They describe the news, not where the price will go. Updated ${esc(generated || '')} UTC.</p>`;
+  const cv = $('#cNews', box);
+  if (cv) {
+    chartTheme();
+    activeCharts.push(new Chart(cv, { type: 'line', data: { labels: hist.map(h => h.d), datasets: [
+      { label: 'Tone', data: hist.map(h => h.tone), borderColor: css('--s-tf'), borderWidth: 1.5, pointRadius: 0, yAxisID: 'y', spanGaps: true },
+      { label: 'Pressure', data: hist.map(h => h.pressure), borderColor: css('--brass'), borderDash: [4, 3], borderWidth: 1.5, pointRadius: 0, yAxisID: 'y1' }] },
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { display: true, labels: { boxWidth: 14 } }, tooltip: tooltipStyle({ callbacks: { title: (it) => longDate(hist[it[0].dataIndex].d) } }) },
+        scales: { x: dateAxis(hist.map(h => h.d)), y: valueAxis(v => v, { min: -1, max: 1 }), y1: { position: 'right', min: 0, max: 1, grid: { display: false }, border: { display: false } } } } }));
+  }
+}
+
+/* ============================================================
+   BASKET — your holdings (Portfolio) and the Lab playground
+   Positions live in localStorage only.
+   ============================================================ */
+const MAIN_MODELS = { avg: 'Sentinel average', egarch: 'EGARCH', timesfm: 'TimesFM', timesfm_sector: 'TimesFM + sector' };
+const STUDY_COLORS = { lr: '--s-ma50', arima: '--s-ma200', rf: '--calm', xgboost: '--stress', lstm: '--s-tf2', transformer: '--crisis', naive: '--ink-3' };
+function corrOf(a, b) {
+  if (a === b) return 1;
+  if (!CORR) return null;
+  if (!corrOf.idx) corrOf.idx = Object.fromEntries(CORR.tickers.map((t, i) => [t, i]));
+  const i = corrOf.idx[a], j = corrOf.idx[b];
+  return i == null || j == null ? null : CORR.matrix[i][j];
+}
+function volOf(t, m) {
+  const s = MARKET.stocks[t]; if (!s) return null;
+  if (m in MAIN_MODELS) return s[m];
+  return LAB && LAB.forecast[t] ? LAB.forecast[t][m] : null;
+}
+function basketStats(pos, m) {
+  const total = pos.reduce((a, p) => a + p.value, 0); if (!total) return null;
+  let v = 0, wavg = 0, missing = false, guessed = false;
+  for (const a of pos) {
+    const sa = volOf(a.t, m); if (!isNum(sa)) { missing = true; continue; }
+    wavg += a.value / total * sa;
+    for (const b of pos) {
+      const sb = volOf(b.t, m); if (!isNum(sb)) continue;
+      let r = corrOf(a.t, b.t); if (!isNum(r)) { r = 0.3; guessed = true; }
+      v += (a.value / total) * (b.value / total) * r * sa * sb;
+    }
+  }
+  const vol = Math.sqrt(Math.max(v, 0));
+  return { total, vol, wavg, move: total * vol / 100 * Math.sqrt(42 / 252), missing, guessed };
+}
+function renderBasket(root, { key, models }) {
+  let pos = [];
+  try { pos = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) {}
+  if (!pos.length && models) pos = [{ t: 'NVDA', qty: 10, unit: 'shares' }, { t: 'JPM', qty: 5000, unit: 'usd' }, { t: 'DAL', qty: 50, unit: 'shares' }];
+  const save = () => { try { localStorage.setItem(key, JSON.stringify(pos)); } catch (e) {} };
+  const id = key.replace(/\W/g, '');
+  const all = Object.values(MARKET.stocks).sort((a, b) => a.t.localeCompare(b.t));
+  const box = el('div', { class: 'basket' });
+  box.innerHTML = `<form class="entryform" id="${id}Form" autocomplete="off">
+      <div><label for="${id}T">Stock</label><input id="${id}T" list="${id}List" placeholder="Ticker or name, e.g. AAPL" required /><datalist id="${id}List">${all.map(m => `<option value="${m.t}">${esc(cleanName(m.name))} · ${esc(sectorName(m.sector))}</option>`).join('')}</datalist></div>
+      <div><label for="${id}Q">Amount</label><input id="${id}Q" type="number" min="0" step="any" placeholder="e.g. 100" required /></div>
+      <div><label for="${id}U">In</label><select id="${id}U"><option value="shares">shares</option><option value="usd">dollars</option></select></div>
+      <div><button class="btn primary" type="submit">Add</button></div>
+      <p class="formmsg" id="${id}Msg" role="status"></p></form>
+    <div id="${id}Out"></div>`;
+  root.appendChild(box);
+  const out = $('#' + id + 'Out', box), msg = $('#' + id + 'Msg', box);
+  function draw() {
+    const P = pos.map(p => { const m = MARKET.stocks[p.t]; const price = m && m.price;
+      const value = p.unit === 'usd' ? p.qty : p.qty * (price || 0);
+      return { ...p, m, price, value, shares: price ? value / price : null }; }).filter(p => p.m);
+    if (!P.length) { out.innerHTML = `<p class="note">No stocks yet. Add one above${models ? ' to see what every model expects' : ' to start tracking'}.</p>`; return; }
+    const S = basketStats(P, 'avg');
+    out.innerHTML = `<div class="pfstat">
+        <div><span class="n">${money(S.total)}</span><span class="l">Total value at the last close</span></div>
+        <div><span class="n">${pct(S.vol)}</span><span class="l">Expected volatility, annualized</span></div>
+        <div><span class="n">±${money(S.move)}</span><span class="l">Typical move over ~2 months</span></div>
+        <div><span class="n">${pct((1 - S.vol / S.wavg) * 100, 0)}</span><span class="l">Risk removed by combining</span></div></div>
+      <div class="tablewrap"><table class="wtable bk"><thead><tr><th scope="col">Stock</th><th scope="col">Sector</th><th scope="col">Shares</th><th scope="col">Last close</th><th scope="col">Value</th><th scope="col">Weight</th><th scope="col">Forecast</th><th scope="col">±2-month</th><th scope="col">News tone</th><th scope="col"><span class="sr">Remove</span></th></tr></thead><tbody>
+      ${P.map((p, i) => `<tr><td><a href="${stockHref(p.t, p.m.sector)}"><b>${p.t}</b></a> <small>${esc(cleanName(p.m.name))}</small></td><td><a href="#/stocks/${p.m.sector}">${esc((sectorMeta(p.m.sector) || {}).short || '')}</a></td>
+        <td>${fmt(p.shares, p.shares % 1 ? 2 : 0)}</td><td>${money(p.price)}</td><td>${money(p.value)}</td><td>${pct(p.value / S.total * 100, 1)}</td>
+        <td>${pct(p.m.avg)}</td><td>±${money(p.value * (p.m.avg || 0) / 100 * Math.sqrt(42 / 252))}</td>
+        <td>${isNum(p.m.news_tone) ? signed(p.m.news_tone, 2) : '—'}</td>
+        <td><button class="btn x" type="button" data-rm="${i}" aria-label="Remove ${p.t}">×</button></td></tr>`).join('')}</tbody></table></div>
+      ${models ? modelTable(P) : ''}
+      <p class="note">${S.guessed ? 'Some pairs have no correlation on file, so 0.3 is assumed for them. ' : ''}“Typical move” is one standard deviation: about two times in three, the value two months from now lands within that distance of today's, in either direction. Correlations use the last 120 trading days. For study, not a recommendation.</p>`;
+  }
+  function modelTable(P) {
+    const keys = [...Object.keys(MAIN_MODELS), ...(LAB ? Object.keys(LAB.models) : [])];
+    const name = (k) => MAIN_MODELS[k] || LAB.models[k].name;
+    const rows = keys.map(k => ({ k, s: basketStats(P, k) })).filter(r => r.s);
+    const max = Math.max(...rows.map(r => r.s.vol));
+    return `<h3 style="margin-top:1.4rem">Every model's forecast for this basket</h3>
+      <p class="sub">The same stocks and weights, combined with each model's forecast for each stock. ${LAB ? `Study models retrained ${esc(LAB.generated.split(' ')[0])}.` : 'Study models not available.'}</p>
+      <table class="wtable"><thead><tr><th scope="col">Model</th><th scope="col">Volatility</th><th scope="col">±2-month</th></tr></thead><tbody>
+      ${rows.map(r => `<tr${r.k === 'avg' ? ' class="hl"' : ''}><td>${esc(name(r.k))}${r.s.missing ? ' <small>(some stocks missing)</small>' : ''}</td><td><span class="bar" style="width:${(r.s.vol / max * 90).toFixed(0)}px"></span>${pct(r.s.vol)}</td><td>±${money(r.s.move)}</td></tr>`).join('')}</tbody></table>`;
+  }
+  $('#' + id + 'Form', box).addEventListener('submit', (e) => {
+    e.preventDefault();
+    const raw = $('#' + id + 'T', box).value.trim();
+    const t = raw.toUpperCase().replace('.', '-');
+    const hit = MARKET.stocks[t] ? t : (all.find(m => cleanName(m.name).toLowerCase().startsWith(raw.toLowerCase())) || {}).t;
+    const qty = parseFloat($('#' + id + 'Q', box).value), unit = $('#' + id + 'U', box).value;
+    if (!hit) { msg.textContent = `“${raw}” isn't one of the ${all.length} stocks Sentinel covers.`; return; }
+    if (!(qty > 0)) { msg.textContent = 'Enter an amount above zero.'; return; }
+    const ex = pos.find(p => p.t === hit && p.unit === unit);
+    if (ex) ex.qty += qty; else pos.push({ t: hit, qty, unit });
+    msg.textContent = `Added ${hit}.`; save(); draw();
+    $('#' + id + 'T', box).value = ''; $('#' + id + 'Q', box).value = ''; $('#' + id + 'T', box).focus();
+    if (models) box.dispatchEvent(new CustomEvent('basket', { detail: pos }));
+  });
+  out.addEventListener('click', (e) => { const b = e.target.closest('button[data-rm]'); if (!b) return; pos.splice(+b.dataset.rm, 1); save(); draw(); if (models) box.dispatchEvent(new CustomEvent('basket', { detail: pos })); });
+  draw();
+  return box;
+}
+
+/* ============================================================
+   LAB — every model, live
    ============================================================ */
 function renderLab(view) {
+  const n = Object.keys(MARKET.stocks).length;
   view.appendChild(el('header', { class: 'pagehead' }, `
-    <h1>Forecasting methods, <span>from regression to transformers.</span></h1>
-    <p>The four models running in Sentinel today, then the wider set we document for study. Interactive versions
-    of the study models are not built yet.</p>`));
+    <h1>Ten models, <span>one question: how big is the next move?</span></h1>
+    <p>Sentinel's production models and six textbook ones, all forecasting the same thing for the same ${n} stocks:
+    volatility over the next ~2 months. Build a basket to see what each expects, then check how each one has done.</p>`));
 
-  const prod = el('section', { 'aria-labelledby': 'prodTitle' });
-  prod.innerHTML = `<h2 id="prodTitle">Running in Sentinel</h2><p class="sub">These power the Stocks, Portfolio and Globe pages.</p>`;
-  const pl = el('ul', { class: 'lablist' });
-  [
-    ['EGARCH', 'Exponential GARCH', 'Our primary volatility forecaster. Captures volatility clustering and the leverage effect: negative returns raise future volatility more than positive ones of the same size.', '#/stocks', 'Compare carriers'],
-    ['TimesFM', 'Time-series foundation model', "Google Research's pre-trained transformer, applied zero-shot to each airline's rolling-volatility series, alone and with the sector as a covariate.", '#/stocks/' + (STATS[0] ? STATS[0].t : 'DAL'), 'See it on ' + (STATS[0] ? STATS[0].t : 'a stock')],
-    ['HMM', 'Hidden Markov model', "Classifies the market into Calm, Stressed or Crisis regimes from the sector's returns, with today's probability of each.", '#/portfolio', 'See the regime chart'],
-    ['PCA', 'Principal component analysis', 'Splits the eight stocks’ movement into a shared sector factor and company-specific parts, on a rolling window.', '#/portfolio', 'See the risk split'],
-  ].forEach(([ab, name, desc, href, cta]) => pl.appendChild(el('li', {}, `
-    <div class="nm"><b>${ab}</b><span>${name}</span></div><p>${desc}</p>
-    <div class="act"><span class="tag live">Live</span><a class="btn" href="${href}">${cta} ${ICON_ARROW}</a></div>`)));
-  prod.appendChild(pl);
-  view.appendChild(prod);
+  // playground
+  const play = el('section', { class: 'section', 'aria-labelledby': 'playTitle' });
+  play.innerHTML = `<h2 id="playTitle">Build a basket</h2><p class="sub">One stock or many, in shares or dollars. Saved in this browser only.</p>`;
+  view.appendChild(play);
+  const bk = renderBasket(play, { key: 'sentinel-lab-basket', models: true });
 
-  const groups = [
-    ['Classical statistical models', [
-      ['LR', 'Linear regression', 'The simplest baseline: a straight-line relationship between a target and its predictors. Fast, fully interpretable, and the yardstick any fancier model must beat.'],
-      ['ARIMA', 'Autoregressive integrated moving average', 'Models a series from its own past values and past errors after removing trend. The workhorse of classical forecasting.'],
-    ]],
-    ['Deep learning', [
-      ['LSTM', 'Long short-term memory', 'A recurrent network with gated memory that learns long-range patterns, suited to volatility that depends on events weeks earlier.'],
-      ['Transformer', 'Attention-based sequence model', 'Weighs every past point when forecasting the next. The architecture behind TimesFM.'],
-    ]],
-    ['Ensemble methods', [
-      ['RF', 'Random forest', 'Averages hundreds of decision trees trained on random subsets. Robust to noise, and it ranks which features matter most.'],
-      ['XGBoost', 'Gradient-boosted trees', 'Builds trees one after another, each correcting the last. A strong non-linear benchmark on tabular data.'],
-    ]],
+  if (!LAB) {
+    view.appendChild(el('section', { class: 'notlive chartcard' }, `<h3>Study models <span class="tag soon">Offline</span></h3><p>The study models' file (data/lab.json) couldn't be loaded. The production models above still work.</p>`));
+    return;
+  }
+  const B = LAB.backtest, M = LAB.models, keys = Object.keys(M);
+  // leaderboard
+  const lb = el('section', { class: 'section', 'aria-labelledby': 'lbTitle' });
+  const pooled = B.pooled, naive = pooled.naive || {};
+  const ranked = keys.slice().sort((a, b) => (pooled[a].mae ?? 99) - (pooled[b].mae ?? 99));
+  lb.innerHTML = `<h2 id="lbTitle">How the study models have done</h2>
+    <p class="sub">A walk-forward ${termLink('backtest', 'Backtest')}: ${B.windows.length} two-month windows over the last year, starting ${esc(longDate(B.windows[0]))}. Before each window every model was trained only on outcomes known by then, then forecast all ${n} stocks. ${termLink('Average miss', 'MAE')} is in volatility points; ${termLink('bias', 'Bias')} below zero means forecasts ran low.</p>
+    <div class="twocol"><div class="card"><table class="wtable"><thead><tr><th scope="col">Model</th><th scope="col">Family</th><th scope="col">Average miss</th><th scope="col">Bias</th><th scope="col">vs naive</th></tr></thead><tbody>
+      ${ranked.map((k, i) => `<tr><td><b>${esc(M[k].name)}</b>${i === 0 ? ' <span class="tag live">Best</span>' : ''}</td><td>${esc(M[k].family)}</td><td>${fmt(pooled[k].mae, 2)}</td><td>${signed(pooled[k].bias, 2)}</td><td>${isNum(naive.mae) ? signed((pooled[k].mae / naive.mae - 1) * 100, 0) + '%' : '—'}</td></tr>`).join('')}
+      <tr><td>Naive: next two months look like the last month</td><td>Yardstick</td><td>${fmt(naive.mae, 2)}</td><td>${signed(naive.bias, 2)}</td><td>—</td></tr></tbody></table>
+      <p class="note" style="margin:.7rem 0 0">${pooled[ranked[0]].n} forecasts each. Every model beats the naive yardstick only if its “vs naive” is negative. The production models' own track record (scored daily, on more days) is on each stock page.</p></div>
+      <div class="card"><h3>Average miss by window</h3><p class="sub">Lower is better. Some stretches are harder for every model.</p><div class="canvas-box" style="height:260px"><canvas id="cLabWin"></canvas></div></div></div>`;
+  view.appendChild(lb);
+
+  // per-stock backtest
+  const one = el('section', { class: 'section', 'aria-labelledby': 'oneTitle' });
+  const all = Object.keys(B.by_ticker).sort();
+  one.innerHTML = `<h2 id="oneTitle">One stock, every model</h2>
+    <p class="sub">What each model forecast at the start of each window, against the volatility that followed.</p>
+    <div class="card"><div class="entryform" style="margin-bottom:.8rem"><div><label for="labPick">Stock</label><select id="labPick">${all.map(t => `<option value="${t}">${t} · ${esc(cleanName((MARKET.stocks[t] || {}).name || ''))}</option>`).join('')}</select></div></div>
+    <div class="readout" id="labNow"></div>
+    <div class="canvas-box" style="height:300px"><canvas id="cLabOne"></canvas></div></div>`;
+  view.appendChild(one);
+
+  // inside the models
+  const ex = LAB.explain || {};
+  const imp = ex.rf && ex.rf.importance, coef = ex.lr && ex.lr.coef;
+  const FEAT = { vol_5d: 'Own volatility, last week', vol_22d: 'Own volatility, last month', vol_66d: 'Own volatility, last 3 months', sector_vol_22d: 'Sector volatility, last month', market_vol_22d: 'S&P 500 volatility, last month', return_22d: 'Own return, last month' };
+  const bars = (obj, signedVals) => { const mx = Math.max(...Object.values(obj).map(Math.abs)) || 1;
+    return `<table class="wtable"><tbody>${Object.entries(obj).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => `<tr><td>${esc(FEAT[k] || k)}</td><td><span class="bar${v < 0 ? ' neg' : ''}" style="width:${(Math.abs(v) / mx * 90).toFixed(0)}px"></span>${signedVals ? signed(v, 3) : pct(v * 100, 0)}</td></tr>`).join('')}</tbody></table>`; };
+  const inside = el('section', { class: 'section', 'aria-labelledby': 'insTitle' });
+  inside.innerHTML = `<h2 id="insTitle">Inside the models</h2><p class="sub">All six study models see the same six inputs for each stock, all known at the close.</p>
+    <div class="twocol">${coef ? `<div class="card"><h3>Linear regression: the weights</h3><p class="sub">How much each input moves the forecast (on log volatility). The biggest weights go to the stock's own recent volatility: the HAR idea.</p>${bars(coef, true)}</div>` : ''}
+    ${imp ? `<div class="card"><h3>Random forest: what it relies on</h3><p class="sub">Share of the forest's splitting power each input provides.</p>${bars(imp, false)}</div>` : ''}</div>`;
+  view.appendChild(inside);
+
+  // model cards
+  const cards = el('section', { class: 'section', 'aria-labelledby': 'mcTitle' });
+  const prod = [
+    ['EGARCH', 'Exponential GARCH', 'Sentinel\'s primary volatility model. Captures volatility clustering and the leverage effect: falls raise future volatility more than rises of the same size.', '#/stocks', 'Compare sectors'],
+    ['TimesFM', 'Time-series foundation model', 'Google Research\'s pre-trained transformer, applied zero-shot to each stock\'s rolling volatility, alone and with its sector as a covariate.', '#/stocks', 'See it on any stock'],
+    ['HMM', 'Hidden Markov model', 'Classifies each sector, and the S&P 500, into Calm, Stressed or Crisis regimes, with today\'s probability of each.', '#/portfolio', 'See a regime chart'],
+    ['PCA', 'Principal component analysis', 'Splits a sector\'s movement into a shared factor and company-specific parts, on a rolling window.', '#/portfolio', 'See the risk split'],
   ];
-  groups.forEach(([head, models]) => {
-    const sec = el('section', { class: 'section', 'aria-label': head });
-    sec.innerHTML = `<h2>${head}</h2>`;
-    const ul = el('ul', { class: 'lablist' });
-    models.forEach(([ab, name, desc]) => ul.appendChild(el('li', {}, `
-      <div class="nm"><b>${ab}</b><span>${name}</span></div><p>${desc}</p>
-      <div class="act"><span class="tag soon">Study module, not interactive yet</span></div>`)));
-    sec.appendChild(ul);
-    view.appendChild(sec);
-  });
+  cards.innerHTML = `<h2 id="mcTitle">The models</h2><p class="sub">Running daily in Sentinel, then the six study models (retrained weekly).</p>`;
+  const ul = el('ul', { class: 'lablist' });
+  prod.forEach(([ab, nm, d, href, cta]) => ul.appendChild(el('li', {}, `<div class="nm"><b>${ab}</b><span>${nm}</span></div><p>${d}</p><div class="act"><span class="tag live">Live · daily</span><a class="btn" href="${href}">${cta} ${ICON_ARROW}</a></div>`)));
+  keys.forEach(k => ul.appendChild(el('li', {}, `<div class="nm"><b>${esc(M[k].name.split(' (')[0])}</b><span>${esc(M[k].family)}</span></div><p>${esc(M[k].about)}</p><div class="act"><span class="tag live">Live · weekly</span><span class="note">Average miss ${fmt(pooled[k].mae, 1)} pts</span></div>`)));
+  cards.appendChild(ul);
+  view.appendChild(cards);
+
+  // charts
+  chartTheme();
+  const col = (k) => css(STUDY_COLORS[k] || '--ink-2');
+  activeCharts.push(new Chart($('#cLabWin'), { type: 'line', data: { labels: B.windows.map(shortDate), datasets: keys.map(k => ({ label: M[k].name.split(' (')[0], data: B.by_window[k].map(x => x.mae), borderColor: col(k), backgroundColor: col(k), borderWidth: 1.6, pointRadius: 3, tension: .2 })) },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10 } }, tooltip: tooltipStyle({ mode: 'index', intersect: false }) }, scales: { x: { grid: { display: false } }, y: valueAxis(v => v) } } }));
+  let oneChart = null;
+  function drawOne(t) {
+    const R = B.by_ticker[t]; if (!R) return;
+    if (oneChart) { oneChart.destroy(); activeCharts = activeCharts.filter(c => c !== oneChart); }
+    const ds = [{ label: 'What happened', data: R.actual, borderColor: css('--ink'), backgroundColor: css('--ink'), borderWidth: 2.4, pointRadius: 4 },
+      { label: 'Naive', data: R.naive, borderColor: col('naive'), borderDash: [3, 3], borderWidth: 1.3, pointRadius: 2 },
+      ...keys.map(k => ({ label: M[k].name.split(' (')[0], data: R[k], borderColor: col(k), backgroundColor: col(k), borderWidth: 1.4, pointRadius: 2 }))];
+    oneChart = new Chart($('#cLabOne'), { type: 'line', data: { labels: B.windows.map(d => longDate(d)), datasets: ds },
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10 } }, tooltip: tooltipStyle({ callbacks: { label: (c) => ` ${c.dataset.label}: ${pct(c.raw)}` } }) }, scales: { x: { grid: { display: false } }, y: valueAxis(v => v + '%') } } });
+    activeCharts.push(oneChart);
+    const f = LAB.forecast[t] || {}, m = MARKET.stocks[t] || {};
+    $('#labNow').innerHTML = `<b>${t} now:</b> ${keys.map(k => `${esc(M[k].name.split(' (')[0])} ${pct(f[k], 0)}`).join(' · ')} · <b>EGARCH ${pct(m.egarch, 0)} · TimesFM ${pct(m.timesfm, 0)}</b> · recent ${pct(m.recent, 0)}`;
+  }
+  const pick = $('#labPick');
+  pick.addEventListener('change', () => drawOne(pick.value));
+  const first = (() => { try { return (JSON.parse(localStorage.getItem('sentinel-lab-basket') || '[]')[0] || {}).t; } catch (e) { return null; } })() || 'NVDA';
+  pick.value = B.by_ticker[first] ? first : all[0];
+  drawOne(pick.value);
+  bk.addEventListener('basket', (e) => { const t = (e.detail[e.detail.length - 1] || {}).t; if (t && B.by_ticker[t]) { pick.value = t; drawOne(t); } });
 }
 
 /* ============================================================
@@ -1609,7 +1917,7 @@ const GLOSSARY = [
     ['GARCH', 'Generalized autoregressive conditional heteroskedasticity. The family of models that forecast variance from recent variance and recent shocks. EGARCH is one variant.'],
     ['TimesFM', 'A time-series “foundation model” from Google Research, pre-trained on huge amounts of data. Used zero-shot (no retraining) to forecast each stock’s volatility series.'],
     ['HMM', 'Hidden Markov model: assumes the market is secretly in one of a few states (here Calm, Stressed, Crisis) and estimates the probability of each from observed returns.'],
-    ['PCA', 'Principal component analysis: finds the few underlying patterns that explain most of how a group of stocks move. The first pattern here is the shared “airline sector” factor.'],
+    ['PCA', 'Principal component analysis: finds the few underlying patterns that explain most of how a group of stocks move. The first pattern is each sector’s shared factor.'],
     ['ARIMA', 'A classical forecasting model that predicts a series from its own recent values and recent errors. A standard baseline.'],
     ['Zero-shot', 'Using a pre-trained model as-is on a new problem, without any extra training on your data.'],
     ['Track record', 'How Sentinel scores its own forecasts. Each day every model’s forecast is logged before the outcome exists. Next day: does the move land inside the forecast’s 95% range (it should about 95% of the time)? One week and two months: how far forecast volatility was from the volatility that actually happened. Earlier days are reconstructed walk-forward, using only prices available on each day.'],
@@ -1623,22 +1931,37 @@ const GLOSSARY = [
     ['Regime', 'A market “mood”: calm, stressed or crisis. Volatility behaves very differently in each.'],
     ['Beta', 'A stock’s sensitivity to the overall market. A beta of 1.3 means it tends to move 1.3% when the market moves 1%.'],
     ['Sector vs. stock-specific risk', 'Part of a stock’s risk comes from its whole industry moving (sector); part is unique to the company (stock-specific).'],
-    ['Correlation', 'How closely two stocks move together, from −1 (opposite) to +1 (identical). Airlines are highly correlated.'],
+    ['Correlation', 'How closely two stocks move together, from −1 (opposite) to +1 (identical). Stocks in the same sector are usually positively correlated.'],
   ]],
   ['Trading & valuation', [
     ['Bid / Ask', 'The highest price a buyer will pay (bid) and the lowest a seller will accept (ask). The gap is the spread.'],
     ['Market cap', 'Share price × shares outstanding: the total value of a company’s equity.'],
     ['P/E ratio', 'Price-to-earnings: share price divided by earnings per share. A rough gauge of how expensive a stock is relative to profits.'],
     ['Forward P/E', 'Like P/E but using forecast future earnings instead of past earnings.'],
-    ['PEG ratio', 'P/E divided by the expected earnings growth rate. Below 1 can suggest a stock is cheap relative to growth, but growth estimates for airlines swing widely.'],
+    ['PEG ratio', 'P/E divided by the expected earnings growth rate. Below 1 can suggest a stock is cheap relative to growth, but growth estimates can swing widely.'],
     ['Moving average', 'The average price over a trailing window (50 or 200 days), used to smooth out noise and show trend.'],
     ['Volume', 'How many shares traded in a period. Spikes often accompany big news or moves.'],
     ['52-week high / low', 'The highest and lowest price over the past year.'],
   ]],
+  ['Study models (Lab)', [
+    ['Linear regression', 'The simplest model: a weighted sum of inputs. In the Lab it predicts volatility from recent volatility over a week, a month and three months (the HAR model), plus the sector, the market and the month\u2019s return.'],
+    ['Random forest', 'Hundreds of decision trees, each trained on a random slice of the data; the forecast is their average. Robust to noise.'],
+    ['Gradient boosting', 'Trees added one at a time, each correcting the previous ones\u2019 errors. XGBoost is the best-known version; the Lab uses scikit-learn\u2019s, from the same family.'],
+    ['LSTM', 'Long short-term memory: a neural network that reads a sequence in order and keeps a memory, so events weeks ago can still shape the forecast.'],
+    ['Transformer', 'A neural network that uses attention to weigh every past day against every other at once. TimesFM is a large one; the Lab trains a tiny one.'],
+    ['Naive forecast', 'The yardstick: assume the next two months will be as volatile as the last month. A model is only useful if it beats this.'],
+    ['MAE', 'Mean absolute error, the average miss: how far forecasts were from what happened, ignoring direction. In volatility points.'],
+    ['Bias', 'The average signed miss. Below zero means forecasts ran low (underestimating risk); above zero, high.'],
+    ['Walk-forward', 'Testing a model as if run in the past: train only on what was known by a date, forecast the next period, then move forward and repeat.'],
+  ]],
   ['Signals & data', [
+    ['News tone', 'For each stock, the average tone of its important news in the last 30 days, from −1 (bad news) to +1 (good news), weighted toward recent and more important items. It describes the news, not where the price will go.'],
+    ['News pressure', 'How much important news a stock has had in the last 30 days, from 0 (quiet) to 1 (very busy), weighted toward recent items. Busy news periods often come with bigger moves, in either direction.'],
+    ['Select Sector SPDR', 'A family of ETFs, one per S&P 500 sector (XLK technology, XLF financials and so on). Sentinel covers the ten largest holdings of each, refreshed quarterly.'],
+
     ['Sentiment', 'A score of how positive or negative text (news, posts) is. We use VADER with a finance-specific word list.'],
     ['VADER', 'A rule-based sentiment scorer for short text like headlines. We extended it so words like “grounded” or “downgrade” read as negative.'],
-    ['z-score', 'How many standard deviations a value is from the group average. Used to compare the eight airlines on the same scale each day.'],
+    ['z-score', 'How many standard deviations a value is from the group average. Used to compare stocks on the same scale.'],
     ['Fuel beta', 'How much an airline’s stock moves with crude-oil prices. More negative means more hurt when oil rises.'],
     ['Composite signal', 'Our blend of fuel, news and operations data, shown as tailwind or headwind. It describes conditions, not a price target, and is only shown when the data export includes it.'],
     ['Idiosyncratic', 'Specific to one company rather than the whole sector.'],
@@ -1692,17 +2015,27 @@ function renderGlossary(view, arg) {
 /* ============================================================
    SIDEBAR REGIME + BOOT
    ============================================================ */
+function drawSubnav(current) {
+  const box = $('#subnav'); if (!box || !MARKET) return;
+  box.innerHTML = ALL_SECTORS().map(x => `<li><a href="#/stocks/${x.id}"${x.id === current ? ' aria-current="page"' : ''}>${esc(x.short)}<span>${pct(x.avg, 0)}</span></a></li>`).join('');
+}
+function marketRegime() {
+  const r = MARKET && MARKET.market_regime && MARKET.market_regime.current;
+  if (!r) return null;
+  const [name, p] = Object.entries(r).sort((a, b) => b[1] - a[1])[0];
+  return { name, p, all: r };
+}
 function drawSidebar() {
-  const reg = currentRegime();
+  const reg = marketRegime();
   const box = $('#sideRegime');
   if (reg) {
     box.hidden = false;
-    box.innerHTML = `<a class="now" href="#/glossary/regime" data-def="regime" aria-label="Market regime today: ${esc(reg.name)}, ${pct(reg.p * 100, 0)} likely">${esc(reg.name)} <span>${pct(reg.p * 100, 0)}</span></a>
+    box.innerHTML = `<p class="lbl">S&amp;P 500 regime</p><a class="now" href="#/glossary/regime" data-def="regime" aria-label="Market regime today: ${esc(reg.name)}, ${pct(reg.p * 100, 0)} likely">${esc(reg.name)} <span>${pct(reg.p * 100, 0)}</span></a>
       <div class="bar" role="img" aria-label="${REGIMES.map(k => `${k} ${pct((reg.all[k] || 0) * 100, 0)}`).join(', ')}">${REGIMES.map(k => `<i style="width:${((reg.all[k] || 0) * 100).toFixed(1)}%;background:${regimeColor(k)}"></i>`).join('')}</div>`;
   }
-  const d = dataDate();
+  const d = MARKET.data_through || (MARKET.generated || '').split(' ')[0];
   $('#asofChip').innerHTML = `<i aria-hidden="true"></i>Data as of ${esc(longDate(d))}`;
-  $('#navCount').textContent = DATA.tickers.length;
+  $('#navCount').textContent = Object.keys(MARKET.stocks).length;
 }
 
 async function boot() {
@@ -1723,19 +2056,16 @@ async function boot() {
   bindTip(document.body, '[data-def]', (n) => { const g = GLOSS_INDEX[n.dataset.def]; return g ? `<span class="t-h">${esc(g[0])}</span>${esc(g[1])}<span class="t-n">Click for the glossary</span>` : ''; });
   window.addEventListener('hashchange', () => router());
   try {
-    const res = await fetch('data/sentinel_data.json', { cache: 'no-store' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    DATA = await res.json();
+    MARKET = await getJSON('data/market.json');
   } catch (e) {
     $('#view').innerHTML = `<div class="errorbox"><h2>Couldn't load the research data</h2>
       <p>Check your connection and try again.</p>
       <p><button class="btn primary" type="button" onclick="location.reload()">Try again</button></p>
-      <details class="note"><summary>Technical details</summary><p>${esc(e.message)}. The site reads <code>data/sentinel_data.json</code>; opened straight from disk, browsers block that, so run <code>python -m http.server</code>.</p></details></div>`;
+      <details class="note"><summary>Technical details</summary><p>${esc(e.message)}. The site reads <code>data/market.json</code>; opened straight from disk, browsers block that, so run <code>python -m http.server</code>.</p></details></div>`;
     return;
   }
-  computeStats();
   drawSidebar();
-  if (DATA.generated) $('#footGenerated').textContent = 'Data generated ' + DATA.generated;
+  if (MARKET.generated) $('#footGenerated').textContent = 'Data generated ' + MARKET.generated + ' UTC';
   router();
 }
 boot();

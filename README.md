@@ -2,11 +2,14 @@
 
 Built on data. Tested against outcomes.
 
-A static website (GitHub Pages) that forecasts volatility for U.S. equities, beginning with the eight big airline stocks, over the
-next ~2 months, shows the airline sector on a live 3D globe, and keeps an honest **track record** of how good
-its forecasts have been. A GitHub Action updates everything automatically after every trading day.
+A static website (GitHub Pages) that forecasts volatility over the next ~2 months for **120 U.S. stocks**: the
+ten largest holdings of each of the eleven Select Sector SPDR ETFs (one per S&P 500 sector) plus the ten major
+airlines. It compares the twelve sectors, collects each company's important recent news, runs six textbook
+study models next to the production ones in a live **Lab**, tracks a visitor's own holdings, shows the airline
+sector on a 3D globe, and keeps an honest **track record** of every forecast. A GitHub Action updates
+everything after every trading day.
 
-Sections: **Overview, Stocks, Portfolio, Globe, Lab, Glossary.**
+Sections: **Overview, Stocks (sectors → sector → stock), Portfolio (incl. Your holdings), Globe, Lab, Glossary.**
 
 *Not financial advice. Sentinel is an investment-research and education project.*
 
@@ -15,52 +18,60 @@ Sections: **Overview, Stocks, Portfolio, Globe, Lab, Glossary.**
 ## What's in the repository
 
 ```
-index.html                                   the page GitHub Pages serves from the top level
-README.md  DESIGN.md  PRODUCT.md             docs: this file, the design system, the product brief
+index.html                     the page GitHub Pages serves from the top level
+README.md  DESIGN.md  PRODUCT.md  HANDOFF.md  CLAUDE.md
 
-assets/                                      the website's own code
-  app.js                 pages, charts and the Overview figure
-  globe.js               the 3D globe
-  styles.css             all colours, fonts and layout
+assets/                        the website's own code
+  app.js                       router and every page: Overview, sectors, sector, stock, Portfolio, Lab, Glossary
+  globe.js                     the 3D globe (airlines)
+  styles.css                   all colours, fonts and layout
 
-data/                                        everything the site reads
-  sentinel_data.json     prices, forecasts, regimes, PCA, track record      (written daily)
-  forecast_log.csv       every forecast ever made, append-only               (written daily)
-  globe_data.json        flights, delays, weather, hazards, fuel             (written daily)
-  airports.csv           each airline's hubs and airports with coordinates   (edit by hand)
-  world-110m.json        world outline for the globe
+data/                          everything the site reads (all written by the pipeline unless noted)
+  universe.json                the 120 stocks by sector (SPDR holdings, refreshed quarterly)
+  market.json                  every sector's forecast, regime, news signal; every stock's summary; S&P 500 regime
+  correlation.json             return correlation across all 120 stocks (last 120 trading days)
+  sectors/<id>.json            one sector: prices, forecasts, regimes, PCA, company facts, track record
+  logs/<id>.csv                every forecast ever made for that sector, append-only
+  news/<id>.json               recent important news per stock, with the tone / pressure signal
+  lab.json                     the six study models: forecasts, walk-forward backtest, explanations
+  globe_data.json              flights, delays, weather, hazards, fuel
+  airports.csv                 each airline's hubs and airports (edit by hand)
+  world-110m.json              world outline for the globe
 
-pipeline/                                    the code the daily Action runs
-  sentinel_model.py      the models: EGARCH, TimesFM-3, HMM regimes, PCA
-  update_model.py        prices -> forecasts -> data/sentinel_data.json, logging and scoring
-  update_globe_data.py   flights, FAA, weather, hazards, fuel -> data/globe_data.json
-  requirements.txt
+pipeline/                      the code the daily Action runs
+  sentinel/                    shared package: config, universe, models, track, news, lab, output
+  update_universe.py           stock lists from SPDR holdings (quarterly)
+  update_sector.py             one sector: EGARCH, TimesFM, HMM, PCA, logging and scoring
+  update_news.py               one sector's news (Yahoo Finance, Google News, SEC 8-K filings)
+  update_market.py             market.json and correlation.json
+  update_lab.py                the Lab's study models (weekly)
+  update_globe_data.py         globe layers
+  check_data.py                fails the run if any data file isn't valid browser JSON
+  requirements.txt  requirements-light.txt
 
-notebooks/
-  Airline_Volatility_Model_Sentinel.ipynb    Colab notebook; imports pipeline/sentinel_model.py
-
-vendor/                                      third-party libraries, bundled so the site needs no CDN
-  chart.umd.js  maplibre-gl.js  maplibre-gl.css  topojson-client.min.js
-
-.github/workflows/daily-update.yml           the daily schedule
+tests/                         pytest, no network: python -m pytest tests
+notebooks/Sentinel_Volatility_Models.ipynb    Colab notebook for any sector; imports pipeline/sentinel
+vendor/                        Chart.js, MapLibre, topojson-client, bundled (no CDN)
+.github/workflows/daily-update.yml
 ```
 
 ## How it updates (nothing to do by hand)
 
-The **Daily update** Action runs every day at **12:17 UTC** (7:17 AM New York in winter, before the market opens):
+The **Daily update** Action runs after the U.S. close (22:30 UTC):
 
-1. **Globe layers** → `data/globe_data.json`: OpenSky flights, FlightAware delay board, FAA airport programs,
-   airport weather (aviationweather.gov), National Weather Service alerts, USGS earthquakes, NASA EONET
-   (wildfires, storms, volcanoes, floods), NOAA hurricanes, and WTI crude (fuel exposure).
-2. **Models** → `data/sentinel_data.json`: downloads fresh prices, re-fits EGARCH, runs TimesFM-3 (alone and
-   with the sector), the HMM regimes and PCA, and writes the forecasts the Stocks, Portfolio and Overview
-   pages show. On weekends and market holidays there's no new close, so this step skips itself.
-3. **Track record**: today's forecasts are appended to `data/forecast_log.csv`, and every past forecast whose
-   outcome is now known is scored.
-4. The Action commits the data files; GitHub Pages republishes the site a minute later.
+1. **test** runs the unit tests; **prepare** refreshes the stock lists on the first run of each quarter.
+2. **sector**, twelve jobs in parallel, one per sector: downloads prices, re-fits EGARCH, runs TimesFM-3 (alone
+   and with the sector), the HMM regimes and PCA, appends today's forecasts to `data/logs/<id>.csv`, scores
+   every past forecast whose outcome is now known, then collects the sector's news.
+   A stock that joins a sector gets ~6 months of history rebuilt walk-forward (logged as "reconstructed").
+3. **publish** builds `market.json` and `correlation.json`, retrains the Lab's study models once a week,
+   refreshes the globe, checks every data file, and commits `data/`. Pages republishes a minute later.
+
+Today's bar is ignored while the market is still open, so a forecast is never made from an intraday price.
+On weekends and holidays there's no new close and the model step skips itself.
 
 **Run it now:** repository → **Actions** → **Daily update** → **Run workflow**. Tick *Re-run the models* to
-recompute even if today's close is already logged.
+recompute even if today's close is already logged, or *Retrain the Lab* to retrain the study models now.
 **Change the time or frequency:** edit the `cron` line in `.github/workflows/daily-update.yml`.
 
 If one source fails (a website is down, an API changes), the others still update, the previous values are kept,
@@ -68,11 +79,13 @@ and the Globe's "Where this data comes from" list says which source failed and w
 
 ### Settings the Action needs (already done)
 - **Settings → Actions → General → Workflow permissions → Read and write**, so it can commit data.
-- Repository secrets `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` for flights. Every other source is keyless.
+- Repository secrets `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` for flights.
+- Repository secret `SEC_CONTACT`: a contact email, which the SEC requires from automated clients. Without it,
+  SEC 8-K filings are skipped and news comes from Yahoo Finance and Google News only. Every other source is keyless.
 
 ## The track record
 
-Every forecast is written to `data/forecast_log.csv` **before** its outcome exists and is never edited afterwards.
+Every forecast is written to `data/logs/<sector>.csv` **before** its outcome exists and is never edited afterwards.
 Each stock page then scores the three models at three horizons:
 
 | Horizon | Question | What "good" looks like |
@@ -94,27 +107,30 @@ python -m http.server 8000      # then open http://localhost:8000
 ```
 
 To run the pipeline yourself: `pip install torch --index-url https://download.pytorch.org/whl/cpu`,
-`pip install -r pipeline/requirements.txt`, then `python pipeline/update_model.py` and
-`python pipeline/update_globe_data.py` (flights need the two OpenSky variables set).
+`pip install -r pipeline/requirements.txt`, then `python pipeline/update_sector.py --all`,
+`python pipeline/update_news.py --all`, `python pipeline/update_market.py`, `python pipeline/update_lab.py --force`
+and `python pipeline/update_globe_data.py` (flights need the two OpenSky variables set). Set `SENTINEL_DATA` to
+another folder to write somewhere other than `data/`.
 
 ## Customizing
 
 - **An airline's network:** edit `data/airports.csv` in Excel or Google Sheets (carrier, IATA and ICAO codes,
   role, name, city, country, lat, lon). The Action re-runs on save.
-- **Model settings** (horizon, simulations, windows): the constants at the top of `pipeline/sentinel_model.py`.
+- **Sectors, airlines list, model settings** (horizon, simulations, windows): `pipeline/sentinel/config.py`.
+- **News categories, noise filter, finance word list:** `pipeline/sentinel/news.py`.
 - **Colours / fonts:** the tokens at the top of `assets/styles.css`; rules in `DESIGN.md`.
 - **Glossary terms:** the `GLOSSARY` array in `assets/app.js`.
 - **After changing anything in `assets/`:** update the `?v=` date on its links in `index.html`, so returning visitors get the new files straight away.
 
 ## Placeholders (labelled on the site)
 
-- Globe: Banks, Energy, Shipping and Semiconductors sectors are shown as **Offline**.
-- Portfolio: "Your own holdings" entry is visible but not built yet.
-- Lab: interactive versions of the six study models aren't built yet.
-- Fuel / news / operations scores on stock pages appear only once they reach the daily data.
+- Globe: only the Airlines sector is live; the others are shown as **Offline**.
+- Fuel / operations scores on airline stock pages appear only once they reach the daily data.
 
 ## Notes
 
 - Flight positions are a **daily snapshot**, not a continuous live feed.
 - TimesFM-3 weights are licensed for research and non-commercial use.
-- SkyWest and Republic fly for several airlines at once, so their flights aren't attributed to a carrier.
+- SkyWest and Republic fly for several airlines at once, so their flights aren't attributed to a carrier; both are
+  modelled on the Stocks pages but not drawn on the globe.
+- News items are real headlines and filings with their original links; Sentinel never writes or summarises them.

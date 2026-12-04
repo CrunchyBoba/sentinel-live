@@ -65,3 +65,21 @@ U.S. airline stocks will be over the **next ~2 months** (42 trading days), shows
 Open a new chat in the FinTech Claude project and say something like:
 "Continue the Sentinel project. Attach the repo CrunchyBoba/sentinel-live, then read its HANDOFF.md and
 CLAUDE.md before changing anything."
+
+## 2026-12-04 — Twelve sectors, news, live Lab, your holdings
+
+- **Coverage:** 120 stocks = top-10 holdings of each Select Sector SPDR ETF (quarterly refresh from State Street's
+  holdings files) + 10 airlines (added SKYW and RJET; Sun Country was delisted). `data/universe.json`.
+- **Backend:** `pipeline/sentinel/` package replaces `sentinel_model.py` / `update_model.py`. One file per sector
+  (`data/sectors/<id>.json`), one append-only log per sector (`data/logs/<id>.csv`; airlines' is the old
+  `forecast_log.csv`, moved unchanged). Each sector's equal-weight series is forecast and scored as `SECTOR`.
+  `data/sentinel_data.json` is retired.
+- **News:** `update_news.py` → `data/news/<id>.json`. Decision: two scores per stock, tone (−1..+1) and pressure
+  (0..1), not a single −1..+1 score, so "lots of news" and "good/bad news" stay separate. SEC 8-K filings need
+  the `SEC_CONTACT` secret (owner's contact email; never written into the repo).
+- **Lab:** six study models (LR, ARIMA, RF, gradient boosting, LSTM, Transformer) on all 120 stocks, retrained
+  weekly, walk-forward backtest over the last year; site playground combines any basket with `correlation.json`.
+- **Portfolio:** "Your holdings" is live (localStorage only; no accounts or alerts, by decision).
+- **Workflow:** matrix (one job per sector) + publish job; cron moved to 22:30 UTC; today's bar dropped while the
+  market is open. **Not pushed yet**: the token lacks `workflow` scope (see CLAUDE.md known issues).
+- The first full build (backfills included) was run locally on 2026-12-04 and pushed as data.

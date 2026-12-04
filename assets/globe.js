@@ -593,7 +593,7 @@ function renderGlobe(view) {
       const d = L.carrier_delays && L.carrier_delays[s.t] && L.carrier_delays[s.t].today;
       const fu = L.fuel && L.fuel.carriers && L.fuel.carriers[s.t];
       const air = carrierCounts(s.t);
-      return `<tr><th scope="row"><a href="#/stocks/${s.t}"><b>${s.t}</b> <span class="nm">${esc(s.short)}</span></a></th>
+      return `<tr><th scope="row"><a href="#/stocks/airlines/${s.t}"><b>${s.t}</b> <span class="nm">${esc(s.short)}</span></a></th>
         <td>${pct(s.avg, 0)}</td><td>${isNum(air) ? fmtInt(air) : '—'}</td>
         <td>${d ? pct(d.delayed_pct, 0) : '—'}</td><td>${d ? pct(d.cancelled_pct, 1) : '—'}</td>
         <td>${mine.length}</td><td>${isNum(faaN) ? faaN : '—'}</td><td>${isNum(wxN) ? wxN : '—'}${isNum(alN) && alN ? ` <span class="note">(${alN} alert${alN > 1 ? 's' : ''})</span>` : ''}</td>
