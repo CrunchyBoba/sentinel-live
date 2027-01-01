@@ -1,6 +1,6 @@
 {
- "refreshed": "2026-12-04T17:24:00Z",
- "quarter": "2026-Q4",
+ "refreshed": "2027-01-01T03:04:16Z",
+ "quarter": "2027-Q1",
  "sectors": [
   {
    "id": "technology",
@@ -8,57 +8,57 @@
    "short": "Technology",
    "etf": "XLK",
    "source": "XLK holdings",
-   "holdings_as_of": "2026-12-03",
+   "holdings_as_of": "2026-12-30",
    "members": [
     {
      "t": "AAPL",
      "name": "Apple Inc",
-     "weight": 16.526
-    },
-    {
-     "t": "NVDA",
-     "name": "Nvidia Corp",
-     "weight": 11.896
+     "weight": 16.305
     },
     {
      "t": "MSFT",
      "name": "Microsoft Corp",
-     "weight": 11.324
+     "weight": 11.326
+    },
+    {
+     "t": "NVDA",
+     "name": "Nvidia Corp",
+     "weight": 10.87
     },
     {
      "t": "AVGO",
      "name": "Broadcom Inc",
-     "weight": 5.344
+     "weight": 6.202
     },
     {
      "t": "AMD",
      "name": "Advanced Micro Devices",
-     "weight": 4.732
+     "weight": 4.717
     },
     {
      "t": "MU",
      "name": "Micron Technology Inc",
-     "weight": 3.723
+     "weight": 4.125
     },
     {
      "t": "CSCO",
      "name": "Cisco Systems Inc",
-     "weight": 2.841
+     "weight": 3.535
     },
     {
      "t": "PLTR",
      "name": "Palantir Technologies Inc A",
-     "weight": 2.764
+     "weight": 3.21
     },
     {
      "t": "PANW",
      "name": "Palo Alto Networks Inc",
-     "weight": 2.488
+     "weight": 2.798
     },
     {
      "t": "INTC",
      "name": "Intel Corp",
-     "weight": 2.071
+     "weight": 1.847
     }
    ]
   },
@@ -68,57 +68,57 @@
    "short": "Financials",
    "etf": "XLF",
    "source": "XLF holdings",
-   "holdings_as_of": "2026-12-03",
+   "holdings_as_of": "2026-12-30",
    "members": [
     {
      "t": "BRK-B",
      "name": "Berkshire Hathaway Inc Cl B",
-     "weight": 13.408
+     "weight": 14.01
     },
     {
      "t": "JPM",
      "name": "Jpmorgan Chase + Co",
-     "weight": 10.69
+     "weight": 10.491
     },
     {
      "t": "V",
      "name": "Visa Inc Class A Shares",
-     "weight": 9.19
+     "weight": 9.794
     },
     {
      "t": "MA",
      "name": "Mastercard Inc   A",
-     "weight": 6.757
+     "weight": 6.973
     },
     {
      "t": "BAC",
      "name": "Bank Of America Corp",
-     "weight": 3.844
-    },
-    {
-     "t": "GS",
-     "name": "Goldman Sachs Group Inc",
-     "weight": 3.074
+     "weight": 3.841
     },
     {
      "t": "WFC",
      "name": "Wells Fargo + Co",
-     "weight": 3.072
+     "weight": 3.02
+    },
+    {
+     "t": "GS",
+     "name": "Goldman Sachs Group Inc",
+     "weight": 2.969
     },
     {
      "t": "MS",
      "name": "Morgan Stanley",
-     "weight": 2.599
+     "weight": 2.503
     },
     {
      "t": "C",
      "name": "Citigroup Inc",
-     "weight": 2.473
+     "weight": 2.348
     },
     {
      "t": "BLK",
      "name": "Blackrock Inc",
-     "weight": 2.091
+     "weight": 2.065
     }
    ]
   },
@@ -128,57 +128,57 @@
    "short": "Health Care",
    "etf": "XLV",
    "source": "XLV holdings",
-   "holdings_as_of": "2026-12-03",
+   "holdings_as_of": "2026-12-30",
    "members": [
     {
      "t": "LLY",
      "name": "Eli Lilly + Co",
-     "weight": 16.861
+     "weight": 16.31
     },
     {
      "t": "JNJ",
      "name": "Johnson + Johnson",
-     "weight": 9.652
+     "weight": 9.457
     },
     {
      "t": "ABBV",
      "name": "Abbvie Inc",
-     "weight": 7.646
+     "weight": 7.861
     },
     {
      "t": "MRK",
      "name": "Merck + Co. Inc.",
-     "weight": 5.335
+     "weight": 5.151
     },
     {
      "t": "UNH",
      "name": "Unitedhealth Group Inc",
-     "weight": 4.936
-    },
-    {
-     "t": "AMGN",
-     "name": "Amgen Inc",
-     "weight": 3.911
+     "weight": 4.769
     },
     {
      "t": "TMO",
      "name": "Thermo Fisher Scientific Inc",
-     "weight": 3.89
+     "weight": 4.09
+    },
+    {
+     "t": "AMGN",
+     "name": "Amgen Inc",
+     "weight": 3.896
     },
     {
      "t": "GILD",
      "name": "Gilead Sciences Inc",
-     "weight": 3.227
+     "weight": 3.109
     },
     {
      "t": "ABT",
      "name": "Abbott Laboratories",
-     "weight": 2.677
+     "weight": 2.94
     },
     {
      "t": "PFE",
      "name": "Pfizer Inc",
-     "weight": 2.445
+     "weight": 2.305
     }
    ]
   },
@@ -188,57 +188,57 @@
    "short": "Cons. Discretionary",
    "etf": "XLY",
    "source": "XLY holdings",
-   "holdings_as_of": "2026-12-03",
+   "holdings_as_of": "2026-12-30",
    "members": [
     {
      "t": "AMZN",
      "name": "Amazon.Com Inc",
-     "weight": 21.875
+     "weight": 23.971
     },
     {
      "t": "TSLA",
      "name": "Tesla Inc",
-     "weight": 19.045
+     "weight": 17.956
     },
     {
      "t": "HD",
      "name": "Home Depot Inc",
-     "weight": 5.629
+     "weight": 5.317
     },
     {
      "t": "MCD",
      "name": "Mcdonald S Corp",
-     "weight": 4.628
+     "weight": 4.545
     },
     {
      "t": "TJX",
      "name": "Tjx Companies Inc",
-     "weight": 3.81
-    },
-    {
-     "t": "LOW",
-     "name": "Lowe S Cos Inc",
-     "weight": 3.348
+     "weight": 3.932
     },
     {
      "t": "SBUX",
      "name": "Starbucks Corp",
-     "weight": 3.128
+     "weight": 3.127
+    },
+    {
+     "t": "LOW",
+     "name": "Lowe S Cos Inc",
+     "weight": 3.09
     },
     {
      "t": "BKNG",
      "name": "Booking Holdings Inc",
-     "weight": 2.787
+     "weight": 2.789
     },
     {
      "t": "MAR",
      "name": "Marriott International  Cl A",
-     "weight": 2.274
+     "weight": 2.203
     },
     {
      "t": "HLT",
      "name": "Hilton Worldwide Holdings In",
-     "weight": 2.082
+     "weight": 2.032
     }
    ]
   },
@@ -248,57 +248,57 @@
    "short": "Communication",
    "etf": "XLC",
    "source": "XLC holdings",
-   "holdings_as_of": "2026-12-03",
+   "holdings_as_of": "2026-12-30",
    "members": [
     {
      "t": "META",
      "name": "Meta Platforms Inc Class A",
-     "weight": 20.466
+     "weight": 24.085
     },
     {
      "t": "GOOGL",
      "name": "Alphabet Inc Cl A",
-     "weight": 10.528
+     "weight": 12.31
     },
     {
      "t": "APP",
      "name": "Applovin Corp Class A",
-     "weight": 6.246
-    },
-    {
-     "t": "DIS",
-     "name": "Walt Disney Co/The",
-     "weight": 5.929
-    },
-    {
-     "t": "TTWO",
-     "name": "Take Two Interactive Softwre",
-     "weight": 5.16
-    },
-    {
-     "t": "CMCSA",
-     "name": "Comcast Corp Class A",
-     "weight": 4.815
-    },
-    {
-     "t": "VZ",
-     "name": "Verizon Communications Inc",
-     "weight": 4.533
-    },
-    {
-     "t": "TMUS",
-     "name": "T Mobile Us Inc",
-     "weight": 4.522
+     "weight": 4.93
     },
     {
      "t": "T",
      "name": "At+T Inc",
-     "weight": 4.326
+     "weight": 4.718
     },
     {
-     "t": "LYV",
-     "name": "Live Nation Entertainment In",
-     "weight": 4.015
+     "t": "VZ",
+     "name": "Verizon Communications Inc",
+     "weight": 4.606
+    },
+    {
+     "t": "NFLX",
+     "name": "Netflix Inc",
+     "weight": 4.521
+    },
+    {
+     "t": "TMUS",
+     "name": "T Mobile Us Inc",
+     "weight": 4.483
+    },
+    {
+     "t": "DIS",
+     "name": "Walt Disney Co/The",
+     "weight": 4.406
+    },
+    {
+     "t": "CMCSA",
+     "name": "Comcast Corp Class A",
+     "weight": 4.383
+    },
+    {
+     "t": "TTWO",
+     "name": "Take Two Interactive Softwre",
+     "weight": 3.723
     }
    ]
   },
@@ -308,57 +308,57 @@
    "short": "Industrials",
    "etf": "XLI",
    "source": "XLI holdings",
-   "holdings_as_of": "2026-12-03",
+   "holdings_as_of": "2026-12-30",
    "members": [
     {
      "t": "GE",
      "name": "General Electric",
-     "weight": 6.44
+     "weight": 6.816
     },
     {
      "t": "RTX",
      "name": "Rtx Corp",
-     "weight": 5.063
+     "weight": 5.301
     },
     {
      "t": "CAT",
      "name": "Caterpillar Inc",
-     "weight": 5.009
+     "weight": 4.931
     },
     {
      "t": "GEV",
      "name": "Ge Vernova Inc",
-     "weight": 4.096
+     "weight": 4.009
     },
     {
      "t": "UNP",
      "name": "Union Pacific Corp",
-     "weight": 3.264
+     "weight": 3.248
     },
     {
      "t": "DE",
      "name": "Deere + Co",
-     "weight": 3.055
-    },
-    {
-     "t": "ETN",
-     "name": "Eaton Corp Plc",
-     "weight": 2.528
-    },
-    {
-     "t": "BA",
-     "name": "Boeing Co/The",
-     "weight": 2.508
-    },
-    {
-     "t": "UBER",
-     "name": "Uber Technologies Inc",
-     "weight": 2.44
+     "weight": 2.947
     },
     {
      "t": "LMT",
      "name": "Lockheed Martin Corp",
-     "weight": 2.295
+     "weight": 2.42
+    },
+    {
+     "t": "ETN",
+     "name": "Eaton Corp Plc",
+     "weight": 2.415
+    },
+    {
+     "t": "BA",
+     "name": "Boeing Co/The",
+     "weight": 2.389
+    },
+    {
+     "t": "ADP",
+     "name": "Automatic Data Processing",
+     "weight": 2.382
     }
    ]
   },
@@ -368,57 +368,57 @@
    "short": "Cons. Staples",
    "etf": "XLP",
    "source": "XLP holdings",
-   "holdings_as_of": "2026-12-03",
+   "holdings_as_of": "2026-12-30",
    "members": [
     {
      "t": "WMT",
      "name": "Walmart Inc",
-     "weight": 11.147
+     "weight": 10.988
     },
     {
      "t": "COST",
      "name": "Costco Wholesale Corp",
-     "weight": 9.639
+     "weight": 9.366
     },
     {
      "t": "PG",
      "name": "Procter + Gamble Co/The",
-     "weight": 8.079
+     "weight": 8.082
     },
     {
      "t": "KO",
      "name": "Coca Cola Co/The",
-     "weight": 7.289
+     "weight": 7.308
     },
     {
      "t": "PM",
      "name": "Philip Morris International",
-     "weight": 5.816
-    },
-    {
-     "t": "MO",
-     "name": "Altria Group Inc",
-     "weight": 4.551
-    },
-    {
-     "t": "CL",
-     "name": "Colgate Palmolive Co",
-     "weight": 4.48
-    },
-    {
-     "t": "TGT",
-     "name": "Target Corp",
-     "weight": 4.474
-    },
-    {
-     "t": "MDLZ",
-     "name": "Mondelez International Inc A",
-     "weight": 4.265
+     "weight": 5.767
     },
     {
      "t": "PEP",
      "name": "Pepsico Inc",
-     "weight": 4.045
+     "weight": 4.69
+    },
+    {
+     "t": "MO",
+     "name": "Altria Group Inc",
+     "weight": 4.535
+    },
+    {
+     "t": "CL",
+     "name": "Colgate Palmolive Co",
+     "weight": 4.352
+    },
+    {
+     "t": "MDLZ",
+     "name": "Mondelez International Inc A",
+     "weight": 4.345
+    },
+    {
+     "t": "TGT",
+     "name": "Target Corp",
+     "weight": 4.182
     }
    ]
   },
@@ -428,57 +428,57 @@
    "short": "Energy",
    "etf": "XLE",
    "source": "XLE holdings",
-   "holdings_as_of": "2026-12-03",
+   "holdings_as_of": "2026-12-30",
    "members": [
     {
      "t": "XOM",
      "name": "Exxonmobil Holdings Corp",
-     "weight": 23.399
+     "weight": 22.617
     },
     {
      "t": "CVX",
      "name": "Chevron Corp",
-     "weight": 18.433
+     "weight": 17.922
     },
     {
      "t": "COP",
      "name": "Conocophillips",
-     "weight": 7.258
-    },
-    {
-     "t": "WMB",
-     "name": "Williams Cos Inc",
-     "weight": 4.577
-    },
-    {
-     "t": "PSX",
-     "name": "Phillips 66",
-     "weight": 4.489
-    },
-    {
-     "t": "MPC",
-     "name": "Marathon Petroleum Corp",
-     "weight": 4.383
+     "weight": 7.001
     },
     {
      "t": "VLO",
      "name": "Valero Energy Corp",
-     "weight": 4.275
+     "weight": 4.82
+    },
+    {
+     "t": "PSX",
+     "name": "Phillips 66",
+     "weight": 4.653
+    },
+    {
+     "t": "MPC",
+     "name": "Marathon Petroleum Corp",
+     "weight": 4.591
+    },
+    {
+     "t": "WMB",
+     "name": "Williams Cos Inc",
+     "weight": 4.509
     },
     {
      "t": "EOG",
      "name": "Eog Resources Inc",
-     "weight": 4.113
+     "weight": 3.8
     },
     {
      "t": "SLB",
      "name": "Slb Ltd",
-     "weight": 3.82
+     "weight": 3.407
     },
     {
      "t": "TRGP",
      "name": "Targa Resources Corp",
-     "weight": 3.403
+     "weight": 3.353
     }
    ]
   },
@@ -488,57 +488,57 @@
    "short": "Utilities",
    "etf": "XLU",
    "source": "XLU holdings",
-   "holdings_as_of": "2026-12-03",
+   "holdings_as_of": "2026-12-30",
    "members": [
     {
      "t": "NEE",
      "name": "Nextera Energy Inc",
-     "weight": 13.122
+     "weight": 12.86
     },
     {
      "t": "SO",
      "name": "Southern Co/The",
-     "weight": 7.957
+     "weight": 8.01
     },
     {
      "t": "DUK",
      "name": "Duke Energy Corp",
-     "weight": 7.368
+     "weight": 7.362
     },
     {
      "t": "CEG",
      "name": "Constellation Energy",
-     "weight": 6.246
+     "weight": 6.537
     },
     {
      "t": "AEP",
      "name": "American Electric Power",
-     "weight": 5.103
+     "weight": 5.015
     },
     {
      "t": "SRE",
      "name": "Sempra",
-     "weight": 3.849
+     "weight": 3.758
     },
     {
      "t": "XEL",
      "name": "Xcel Energy Inc",
-     "weight": 3.703
+     "weight": 3.733
     },
     {
      "t": "ETR",
      "name": "Entergy Corp",
-     "weight": 3.697
+     "weight": 3.721
+    },
+    {
+     "t": "VST",
+     "name": "Vistra Corp",
+     "weight": 3.353
     },
     {
      "t": "EXC",
      "name": "Exelon Corp",
-     "weight": 3.404
-    },
-    {
-     "t": "ED",
-     "name": "Consolidated Edison Inc",
-     "weight": 3.203
+     "weight": 3.329
     }
    ]
   },
@@ -548,57 +548,57 @@
    "short": "Real Estate",
    "etf": "XLRE",
    "source": "XLRE holdings",
-   "holdings_as_of": "2026-12-03",
+   "holdings_as_of": "2026-12-30",
    "members": [
     {
      "t": "WELL",
      "name": "Welltower Inc",
-     "weight": 11.92
+     "weight": 13.511
     },
     {
      "t": "PLD",
      "name": "Prologis Inc",
-     "weight": 8.02
+     "weight": 8.667
     },
     {
      "t": "EQIX",
      "name": "Equinix Inc",
-     "weight": 6.618
+     "weight": 7.417
     },
     {
      "t": "AMT",
      "name": "American Tower Corp",
-     "weight": 5.587
-    },
-    {
-     "t": "PSA",
-     "name": "Public Storage",
-     "weight": 5.049
+     "weight": 6.421
     },
     {
      "t": "SPG",
      "name": "Simon Property Group Inc",
-     "weight": 5.005
+     "weight": 5.037
     },
     {
      "t": "VMRK",
      "name": "Vivmark Residential",
-     "weight": 4.472
+     "weight": 4.545
     },
     {
      "t": "VTR",
      "name": "Ventas Inc",
-     "weight": 4.416
+     "weight": 4.539
+    },
+    {
+     "t": "DLR",
+     "name": "Digital Realty Trust Inc",
+     "weight": 4.425
     },
     {
      "t": "O",
      "name": "Realty Income Corp",
-     "weight": 4.403
+     "weight": 4.392
     },
     {
-     "t": "CBRE",
-     "name": "Cbre Group Inc   A",
-     "weight": 4.254
+     "t": "PSA",
+     "name": "Public Storage",
+     "weight": 4.253
     }
    ]
   },
@@ -608,57 +608,57 @@
    "short": "Materials",
    "etf": "XLB",
    "source": "XLB holdings",
-   "holdings_as_of": "2026-12-03",
+   "holdings_as_of": "2026-12-30",
    "members": [
     {
      "t": "LIN",
      "name": "Linde Plc",
-     "weight": 13.387
+     "weight": 13.891
     },
     {
      "t": "NEM",
      "name": "Newmont Corp",
-     "weight": 6.422
-    },
-    {
-     "t": "VMC",
-     "name": "Vulcan Materials Co",
-     "weight": 5.376
-    },
-    {
-     "t": "ECL",
-     "name": "Ecolab Inc",
-     "weight": 5.314
-    },
-    {
-     "t": "SHW",
-     "name": "Sherwin Williams Co/The",
-     "weight": 5.208
-    },
-    {
-     "t": "MLM",
-     "name": "Martin Marietta Materials",
-     "weight": 5.123
-    },
-    {
-     "t": "APD",
-     "name": "Air Products + Chemicals Inc",
-     "weight": 5.077
-    },
-    {
-     "t": "CRH",
-     "name": "Crh Plc",
-     "weight": 4.999
+     "weight": 6.507
     },
     {
      "t": "NUE",
      "name": "Nucor Corp",
-     "weight": 4.721
+     "weight": 4.906
+    },
+    {
+     "t": "MLM",
+     "name": "Martin Marietta Materials",
+     "weight": 4.74
     },
     {
      "t": "STLD",
      "name": "Steel Dynamics Inc",
-     "weight": 4.331
+     "weight": 4.659
+    },
+    {
+     "t": "ECL",
+     "name": "Ecolab Inc",
+     "weight": 4.62
+    },
+    {
+     "t": "VMC",
+     "name": "Vulcan Materials Co",
+     "weight": 4.593
+    },
+    {
+     "t": "SHW",
+     "name": "Sherwin Williams Co/The",
+     "weight": 4.577
+    },
+    {
+     "t": "APD",
+     "name": "Air Products + Chemicals Inc",
+     "weight": 4.47
+    },
+    {
+     "t": "PPG",
+     "name": "Ppg Industries Inc",
+     "weight": 4.413
     }
    ]
   },
